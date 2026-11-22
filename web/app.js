@@ -317,6 +317,7 @@ let paceOn = true;
 try { paceOn = localStorage.getItem("paceOn") !== "0"; } catch (e) { /* private mode */ }
 const paceBtn = document.getElementById("pacebtn");
 const paceNote = document.getElementById("pacenote");
+let lastPaceNote = "";
 const paceActive = (d) => !!(paceOn && d && d.pace && d.pace.state !== "wet");
 
 function fmtDelta(v) {
@@ -352,19 +353,72 @@ function updatePaceUi(d) {
   let txt = "";
   if (has && paceOn) {
     const need = `${p.clean} of ${p.needed} clean laps`;
-    txt = p.state === "ready" ? `<b>Δ</b> = last lap minus the model's prediction, calibrated on this race. Faded: traffic, pit or safety-car lap.` +
-        (p.wet_seen ? " Less reliable: it has rained, and the track is still changing." : "")
-      : p.state === "estimate" ? `<b>Δ</b> is an estimate from past races (${need} so far); it sharpens once ${p.needed} clean laps are in.`
-      : p.state === "wet" ? `<b>Δ</b> paused: the model only knows dry running.`
-      : `<b>Δ</b> waiting for clean laps (${need}).`;
+    const dTip = tipIcon("delta"), sTip = tipIcon("pace_state");
+    txt = p.state === "ready" ? `<b>Δ</b>${dTip} = last lap minus the model's prediction, calibrated on this race. Faded: traffic, pit or safety-car lap.` +
+        (p.wet_seen ? " Less reliable: it has rained, and the track is still changing." : "") + sTip
+      : p.state === "estimate" ? `<b>Δ</b>${dTip} is an estimate from past races (${need} so far); it sharpens once ${p.needed} clean laps are in.${sTip}`
+      : p.state === "wet" ? `<b>Δ</b>${dTip} paused: the model only knows dry running.${sTip}`
+      : `<b>Δ</b>${dTip} waiting for clean laps (${need}).${sTip}`;
   }
   paceNote.style.display = txt ? "block" : "none";
-  if (paceNote.innerHTML !== txt) paceNote.innerHTML = txt;
+  if (txt !== lastPaceNote) { paceNote.innerHTML = txt; lastPaceNote = txt; }   // rewriting identical text would close an open tooltip
+  updatePaceChart(d);
+}
+
+// ---- per-car chart: actual lap times against the model's prediction ---------------------------------
+const paceChartEl = document.getElementById("pacechart");
+let chartCar = null, chartKey = "", chartBusy = false;
+
+async function updatePaceChart(d) {
+  if (!paceActive(d)) {
+    paceChartEl.style.display = "none"; paceChartEl.innerHTML = ""; chartKey = ""; chartCar = null; return;
+  }
+  const lead = (d.cars.find((c) => c.pos === 1) || d.cars[0] || {}).num;
+  const num = pinned || hovered || chartCar || lead;     // the car you point at or pinned, else the last one shown, else the leader
+  if (!num) return;
+  chartCar = num;
+  const key = `${num}|${d.lap}|${d.pace.state}`;
+  if (key === chartKey || chartBusy) return;
+  chartBusy = true; chartKey = key;
+  try {
+    const r = await fetch(`/api/pace/history?car=${encodeURIComponent(num)}`);
+    drawPaceChart(num, r.ok ? await r.json() : null);
+  } catch (e) { /* the next tick tries again */ }
+  chartBusy = false;
+}
+
+function drawPaceChart(num, h) {
+  const c = latest && latest.cars.find((k) => k.num === num);
+  const color = c ? c.color : "#ccc", code = c ? c.code : num;
+  const laps = h ? h.laps.filter((l) => l.code !== "pit" && l.actual != null) : [];
+  const head = `<div class="pchead"><span><b style="color:${color}">${esc(code)}</b> lap time vs prediction</span>${tipIcon("pacechart")}</div>`;
+  paceChartEl.style.display = "block";
+  if (laps.length < 2) { paceChartEl.innerHTML = head + `<div class="pcempty">${laps.length ? "One more lap to draw the chart…" : "Waiting for laps…"}</div>`; return; }
+  const W = 226, H = 118, L = 34, R = 6, T = 6, B = 16;
+  const vals = laps.flatMap((l) => [l.clean ? l.actual : null, l.pred]).filter((v) => v != null).sort((a, b) => a - b);
+  const pool = vals.length ? vals : laps.map((l) => l.actual).sort((a, b) => a - b);
+  const lo = pool[Math.floor(0.02 * (pool.length - 1))] - 0.4, hi = pool[Math.ceil(0.98 * (pool.length - 1))] + 0.4;
+  const n0 = laps[0].lap, n1 = laps[laps.length - 1].lap;
+  const X = (n) => L + ((n - n0) / Math.max(1, n1 - n0)) * (W - L - R);
+  const Y = (v) => T + (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - T - B);
+  const line = laps.filter((l) => l.pred != null).map((l) => `${X(l.lap).toFixed(1)},${Y(l.pred).toFixed(1)}`).join(" ");
+  const dots = laps.map((l) => {
+    const tip = `lap ${l.lap}: ${fmtLap(l.actual)}` + (l.pred != null ? `, predicted ${fmtLap(l.pred)} (${fmtDelta(l.delta)} s)` : "") + (l.clean ? "" : ` · not representative`);
+    return l.clean ? `<circle cx="${X(l.lap).toFixed(1)}" cy="${Y(l.actual).toFixed(1)}" r="2.4" fill="${color}"><title>${esc(tip)}</title></circle>`
+      : `<circle cx="${X(l.lap).toFixed(1)}" cy="${Y(l.actual).toFixed(1)}" r="2.2" fill="none" stroke="${color}" stroke-opacity=".6"><title>${esc(tip)}</title></circle>`;
+  }).join("");
+  const ticks = [lo, (lo + hi) / 2, hi];
+  paceChartEl.innerHTML = head + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lap times of ${esc(code)} against the prediction">` +
+    ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}" stroke="#2a2e38"/><text x="${L - 3}" y="${(Y(t) + 3).toFixed(1)}" text-anchor="end">${fmtLap(t).replace(/\.\d+$/, "")}</text>`).join("") +
+    `<text x="${L}" y="${H - 3}">lap ${n0}</text><text x="${W - R}" y="${H - 3}" text-anchor="end">${n1}</text>` +
+    (line ? `<polyline points="${line}" fill="none" stroke="#7fd0ff" stroke-width="1.2" stroke-dasharray="3 2"/>` : "") + dots + `</svg>` +
+    `<div class="pcleg"><span>● representative</span><span>○ other</span><span style="color:#7fd0ff">- - predicted</span></div>`;
 }
 
 function togglePace() {
   paceOn = !paceOn;
   try { localStorage.setItem("paceOn", paceOn ? "1" : "0"); } catch (e) { /* private mode */ }
+  chartKey = "";
   if (latest) { updatePaceUi(latest); updateTower(latest); }
 }
 paceBtn.addEventListener("click", togglePace);

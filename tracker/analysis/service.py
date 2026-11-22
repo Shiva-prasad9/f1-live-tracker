@@ -151,3 +151,15 @@ class ModelJob:
 
 
 MODEL = ModelJob()
+
+
+def model_race(session_key: int, store: Store | None = None) -> dict | None:
+    """Predicted vs actual for one backtested race (None if that race is not in the model's dry-race data)."""
+    from . import live
+    store = store or Store()
+    try:
+        frame = live._frame(store)
+    except ValueError:
+        return None
+    idx = next((i for i, r in enumerate(frame.races) if r["session_key"] == session_key), None)
+    return None if idx is None else backtest.race_detail(frame, live._params(), idx)

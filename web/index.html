@@ -47,6 +47,13 @@
   .row .dl.fast { color: #3fe08a; } .row .dl.slow { color: #ff9a62; }
   .row .dl.dim { opacity: .5; font-style: italic; }
   .row .dl.flag { font-weight: 700; text-decoration: underline dotted; text-underline-offset: 3px; }
+  #pacechart { display: none; position: sticky; bottom: 0; margin-top: 10px; padding: 8px 12px 6px; background: var(--panel);
+    border-top: 1px solid #2a2e36; z-index: 2; }
+  #pacechart .pchead { display: flex; align-items: center; justify-content: space-between; font-size: 12px; margin-bottom: 2px; }
+  #pacechart svg { width: 100%; height: auto; display: block; } #pacechart svg text { fill: var(--muted); font-size: 9px; }
+  #pacechart .pcleg { font-size: 10.5px; color: var(--muted); margin-top: 2px; display: flex; gap: 10px; flex-wrap: wrap; }
+  #pacechart .pcempty { color: var(--muted); font-size: 12px; padding: 16px 0; }
+  .pacenote .info { margin-left: 4px; }
   #pacebtn { all: unset; cursor: pointer; padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px;
     color: var(--muted); display: none; } #pacebtn.on { color: #7fd0ff; box-shadow: 0 0 8px #7fd0ff44; }
   #card .badge.off { background: #ff9a6222; color: #ff9a62; border-color: #ff9a6266; animation: none; }
@@ -140,6 +147,7 @@
     <div class="pacenote" id="pacenote"></div>
     <div id="rows"></div>
     <div id="outlist"></div>
+    <div id="pacechart"></div>
     <div class="foot">Unofficial fan project, not associated in any way with the Formula 1 companies.</div>
   </div>
   <div id="main">
@@ -161,6 +169,7 @@
     </div>
   </div>
 </div>
+<script src="/static/tips.js"></script>
 <script src="/static/fx.js"></script>
 <script src="/static/app.js"></script>
 </body>

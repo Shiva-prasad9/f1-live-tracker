@@ -34,14 +34,14 @@ function recall(k) { try { return localStorage.getItem("analysis." + k); } catch
 function renderStats() {
   const t = S.cov.totals;
   const cards = [
-    [num(t.races), "races stored"], [num(t.laps), "laps"],
-    [t.laps ? pct(t.clean / t.laps) : "–", "representative laps"],
-    [t.laps ? pct(t.tyre / t.laps) : "–", "laps with tyre data"],
-    [num(t.wet_races), "wet races"],
+    [num(t.races), "races stored", "races_stored"], [num(t.laps), "laps", "laps"],
+    [t.laps ? pct(t.clean / t.laps) : "–", "representative laps", "representative"],
+    [t.laps ? pct(t.tyre / t.laps) : "–", "laps with tyre data", "tyre_data"],
+    [num(t.wet_races), "wet races", "wet_races"],
   ];
-  if (t.problems) cards.push([num(t.problems), "races with no data"]);
-  if (t.warnings) cards.push([num(t.warnings), "races to check"]);
-  $("stats").innerHTML = cards.map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  if (t.problems) cards.push([num(t.problems), "races with no data", "no_data"]);
+  if (t.warnings) cards.push([num(t.warnings), "races to check", "to_check"]);
+  $("stats").innerHTML = cards.map(([v, l, k]) => `<div class="stat"><b>${v}</b><span>${l}${tipIcon(k)}</span></div>`).join("");
 }
 
 function renderSeasonSelects() {
@@ -121,12 +121,12 @@ function renderRaces() {
     $("races").innerHTML = `<div class="empty"><b>No races stored for ${S.season} yet</b>Choose the seasons above and press “Update dataset”.</div>`;
     return;
   }
-  $("races").innerHTML = `<table><thead><tr><th>Rd</th><th>Race</th><th>Date</th><th class="n">Laps</th>
-    <th class="n">Representative</th><th class="n">Tyre data</th><th class="n">Weather data</th><th>Conditions</th></tr></thead><tbody>` +
+  $("races").innerHTML = `<table><thead><tr><th class="sm-hide">Rd</th><th>Race</th><th class="sm-hide">Date</th><th class="n sm-hide">Laps${tipIcon("laps")}</th>
+    <th class="n">Representative${tipIcon("representative")}</th><th class="n sm-hide">Tyre data${tipIcon("tyre_data")}</th><th class="n sm-hide">Weather data${tipIcon("weather_data")}</th><th>Conditions${tipIcon("conditions")}</th></tr></thead><tbody>` +
     list.map((s, i) => `<tr class="pick ${s.session_key === S.key ? "sel" : ""}" tabindex="0" data-key="${s.session_key}">
-      <td class="muted">${i + 1}</td><td>${esc(s.meeting_name)}</td><td class="muted">${esc((s.date_start || "").slice(0, 10))}</td>
-      <td class="n">${s.n_laps ?? "–"}</td><td class="n">${s.status === "ok" ? pct(ratio(s.n_clean, s.n_laps)) : "–"}</td>
-      <td class="n">${s.status === "ok" ? pct(s.pct_tyre) : "–"}</td><td class="n">${s.status === "ok" ? pct(s.pct_weather) : "–"}</td>
+      <td class="muted sm-hide">${i + 1}</td><td>${esc(s.meeting_name)}</td><td class="muted sm-hide">${esc((s.date_start || "").slice(0, 10))}</td>
+      <td class="n sm-hide">${s.n_laps ?? "–"}</td><td class="n">${s.status === "ok" ? pct(ratio(s.n_clean, s.n_laps)) : "–"}</td>
+      <td class="n sm-hide">${s.status === "ok" ? pct(s.pct_tyre) : "–"}</td><td class="n sm-hide">${s.status === "ok" ? pct(s.pct_weather) : "–"}</td>
       <td>${statusChip(s)}</td></tr>`).join("") + `</tbody></table>`;
 }
 
@@ -186,7 +186,7 @@ function renderDetail() {
   }
   const s = S.race.session, laps = visibleLaps();
   const head = `<div class="raceline"><b>${esc(s.meeting_name)} ${s.year}</b><span>${s.race_laps} laps</span>
-    <span>${pct(ratio(s.n_clean, s.n_laps))} representative</span><span>${s.wet ? "Wet conditions" : "Dry"}</span>${(S.cov.sessions.find((x) => x.session_key === s.session_key) || {}).issues?.length ? `<span class="chip warn">Check: ${esc(S.cov.sessions.find((x) => x.session_key === s.session_key).issues.join(". "))}</span>` : ""}</div>`;
+    <span>${pct(ratio(s.n_clean, s.n_laps))} representative${tipIcon("representative")}</span><span>${s.wet ? "Wet conditions" : "Dry"}</span>${(S.cov.sessions.find((x) => x.session_key === s.session_key) || {}).issues?.length ? `<span class="chip warn">Check: ${esc(S.cov.sessions.find((x) => x.session_key === s.session_key).issues.join(". "))}</span>` : ""}</div>`;
   $("detail").innerHTML = head + chart(laps) + table(laps);
   const more = $("more");
   if (more) more.addEventListener("click", () => { S.shown += PAGE; renderDetail(); });
@@ -226,7 +226,7 @@ function chart(laps) {
     ${xt.map((n) => `<text x="${X(n).toFixed(1)}" y="${H - 12}" text-anchor="middle">${n}</text>`).join("")}
     <text x="${(L + W - R) / 2}" y="${H - 0}" text-anchor="middle">Lap</text>
     ${line}${dots}</svg>
-    <div class="legend">${legend}<span><i class="hollow"></i>Not representative (hover a dot for the reason)</span>${off ? `<span>${off} slower laps are off the scale</span>` : ""}</div>`;
+    <div class="legend">${legend}<span><i class="hollow"></i>Not representative (hover a dot for the reason)</span>${tipIcon("chart_dots")}${off ? `<span>${off} slower laps are off the scale</span>` : ""}</div>`;
 }
 
 function table(laps) {
@@ -242,7 +242,7 @@ function table(laps) {
       <td>${l.clean ? `<span class="chip ok">Representative</span>` : `<span class="chip warn">${esc(REASON[l.reason] || l.reason)}</span>`}</td></tr>`;
   }).join("");
   return `<div class="scroll" style="margin-top:16px"><table><thead><tr><th>Lap</th><th>Driver</th><th class="n">Time</th>
-    <th class="n">S1</th><th class="n">S2</th><th class="n">S3</th><th>Tyre</th><th class="n">Age</th><th class="n">Gap ahead</th><th>Status</th></tr></thead>
+    <th class="n">S1${tipIcon("sectors")}</th><th class="n">S2</th><th class="n">S3</th><th>Tyre${tipIcon("tyre")}</th><th class="n">Age${tipIcon("tyre_age")}</th><th class="n">Gap ahead${tipIcon("gap_ahead")}</th><th>Status${tipIcon("lap_status")}</th></tr></thead>
     <tbody>${body}</tbody></table></div>
     <div class="more muted">Showing ${rows.length} of ${laps.length} laps ${rows.length < laps.length ? `<button class="ghost" id="more">Show ${Math.min(PAGE, laps.length - rows.length)} more</button>` : ""}</div>`;
 }
@@ -314,26 +314,35 @@ function renderModel() {
   const verdict = g.passed === null ? `<span class="chip warn">No holdout yet</span>`
     : g.passed ? `<span class="chip ok">Passes the backtest</span>` : `<span class="chip bad">Not yet accurate enough</span>`;
   const cards = [
-    [secs(hold.baseline), "Same as last year", "the number to beat", false],
-    [secs(hold.model), "Model, before the race", "history only", false],
-    [secs(hold.cal), `Model, after ${r.calib_laps} laps`, "how live use will look", true],
-    [secs(hold.oracle), "Shape only", "best case: true race level", false],
+    [secs(hold.baseline), "Same as last year", "the number to beat", false, "baseline"],
+    [secs(hold.model), "Model, before the race", "history only", false, "model_pre"],
+    [secs(hold.cal), `Model, after ${r.calib_laps} laps`, "how live use will look", true, "model_cal"],
+    [secs(hold.oracle), "Shape only", "best case: true race level", false, "shape_only"],
   ];
   const settings = r.params;
   $("model").innerHTML = `
-    <h2>Does it work?</h2>
-    <div class="card verdict">${verdict}<div><b>${g.passed ? "Once recalibrated, lap times are predicted to within " + hold.cal.toFixed(2) + " s" : "The calibrated model is not accurate enough yet"}</b>
+    <h2>Does it work?${tipIcon("backtest")}</h2>
+    <div class="card verdict">${verdict}${tipIcon("gate")}<div><b>${g.passed ? "Once recalibrated, lap times are predicted to within " + hold.cal.toFixed(2) + " s" : "The calibrated model is not accurate enough yet"}</b>
       <p>${esc(g.reason)}. Every race is predicted using only the races before it; ${esc(String(r.holdout_from))} was never used to choose the settings.</p></div></div>
     <div class="spacer"></div>
-    <div class="stats">${cards.map(([v, t, s, best]) => `<div class="stat ${best ? "best" : ""}"><b>${v}</b><span>${t}</span><small>${s}</small></div>`).join("")}</div>
-    <p class="note">Average error per lap, ${esc(label)}. Lower is better. "Shape only" shows how much of the error is the race's overall pace level rather than tyres, fuel and drivers.</p>
+    <div class="stats">${cards.map(([v, t, s, best, k]) => `<div class="stat ${best ? "best" : ""}"><b>${v}</b><span>${t}${tipIcon(k)}</span><small>${s}</small></div>`).join("")}</div>
+    <p class="note">Average error${tipIcon("err")} per lap, ${esc(label)}${tipIcon("holdout")}. Lower is better. "Shape only" shows how much of the error is the race's overall pace level rather than tyres, fuel and drivers.</p>
 
-    <h2>Race by race</h2>
+    <h2>Race by race${tipIcon("backtest")}</h2>
     <div class="filters"><label class="f">Show <select id="mfilter">
       <option value="holdout">${r.holdout_from} (untouched test)</option><option value="validation">Before ${r.holdout_from}</option><option value="all">All races</option></select></label></div>
     <div class="card xscroll" id="mraces"></div>
 
-    <h2>Tyre degradation</h2>
+    <h2>Predicted vs actual lap times${tipIcon("scatter")}</h2>
+    <div class="filters"><label class="f">Race <select id="pvrace"></select></label>
+      <label class="f">Driver <select id="pvdrv"><option value="all">All drivers</option></select></label>
+      <span class="pvsum" id="pvsum"></span></div>
+    <div class="pvgrid" id="pvgrid">
+      <div class="card"><div class="ctitle">Predicted vs actual${tipIcon("scatter")}</div><div id="pvscatter"></div></div>
+      <div class="card"><div class="ctitle">Lap by lap${tipIcon("lapline")}</div><div id="pvlaps"></div></div>
+    </div>
+
+    <h2>Tyre degradation${tipIcon("degradation")}</h2>
     <div class="filters"><label class="f">Sort by <select id="msort">
       <option value="circuit">Circuit (A–Z)</option><option value="MEDIUM">Medium, most degradation first</option>
       <option value="HARD">Hard, most degradation first</option><option value="SOFT">Soft, most degradation first</option></select></label></div>
@@ -341,7 +350,7 @@ function renderModel() {
     <p class="note">Seconds lost per lap of tyre age (laps 5 to 15), at the circuit's usual track temperature. ${esc(r.caveats[0])}</p>
     <p class="note">Burning fuel and the track rubbering in make a car about <b>${Math.abs(r.fuel_seconds_per_race).toFixed(1)} s</b> faster over a race distance, in line with the roughly 3 s expected from fuel alone.</p>
 
-    <h2>Driver pace</h2>
+    <h2>Driver pace${tipIcon("against_field")}</h2>
     <div class="card xscroll" id="mdrv"></div>
     <p class="note">Each driver's effect on lap time against the field average, after allowing for tyres, fuel and circuit. It combines driver and car, and leans on recent races.</p>
 
@@ -354,15 +363,15 @@ function renderModel() {
   $("mfilter").value = M.filter; $("msort").value = M.sort;
   $("mfilter").addEventListener("change", () => { M.filter = $("mfilter").value; renderRaceTable(); });
   $("msort").addEventListener("change", () => { M.sort = $("msort").value; renderDegTable(); });
-  renderRaceTable(); renderDegTable(); renderDriverTable();
+  renderRaceTable(); renderDegTable(); renderDriverTable(); initPredVsActual();
 }
 
 function renderRaceTable() {
   const r = M.report, all = r.backtest.races;
   const rows = all.filter((x) => M.filter === "all" || (M.filter === "holdout" ? x.year >= r.holdout_from : x.year < r.holdout_from));
   if (!rows.length) { $("mraces").innerHTML = `<div class="empty">No races in this group yet.</div>`; return; }
-  $("mraces").innerHTML = `<table><thead><tr><th>Race</th><th class="n sm-hide">Laps tested</th><th class="n sm-hide">Same as last year</th><th class="n">Before the race</th>
-    <th class="n">After ${r.calib_laps} laps</th><th class="n sm-hide">Shape only</th><th class="n sm-hide" title="How well the model's driver ranking matched the race (1 = perfect)">Driver ranking</th></tr></thead><tbody>` +
+  $("mraces").innerHTML = `<table><thead><tr><th>Race</th><th class="n sm-hide">Laps tested</th><th class="n sm-hide">Same as last year${tipIcon("baseline")}</th><th class="n">Before the race${tipIcon("model_pre")}</th>
+    <th class="n">After ${r.calib_laps} laps${tipIcon("model_cal")}</th><th class="n sm-hide">Shape only${tipIcon("shape_only")}</th><th class="n sm-hide">Driver ranking${tipIcon("rank")}</th></tr></thead><tbody>` +
     rows.map((x) => `<tr><td>${x.year} ${esc(x.name || x.circuit)}</td><td class="n dim sm-hide">${x.n_laps}</td><td class="n dim sm-hide">${secs(x.baseline)}</td>
       <td class="n">${secs(x.model)}</td><td class="n ${x.cal < x.baseline ? "good" : ""}">${secs(x.cal)}</td><td class="n dim sm-hide">${secs(x.oracle)}</td>
       <td class="n dim sm-hide">${x.rank_corr == null ? "–" : x.rank_corr.toFixed(2)}</td></tr>`).join("") + `</tbody></table>`;
@@ -387,10 +396,110 @@ function renderDriverTable() {
   const ds = M.report.drivers;
   if (!ds.length) { $("mdrv").innerHTML = `<div class="empty">No recent drivers.</div>`; return; }
   const lo = ds[0].effect_pct, hi = ds.at(-1).effect_pct;
-  $("mdrv").innerHTML = `<table><thead><tr><th class="n">#</th><th>Driver</th><th class="sm-hide">Team</th><th class="n">Against field</th><th>Faster ← → slower</th><th class="n sm-hide">Laps</th></tr></thead><tbody>` +
+  $("mdrv").innerHTML = `<table><thead><tr><th class="n">#</th><th>Driver</th><th class="sm-hide">Team</th><th class="n">Against field${tipIcon("against_field")}</th><th>Faster ← → slower</th><th class="n sm-hide">Laps</th></tr></thead><tbody>` +
     ds.map((d, i) => `<tr><td class="n muted">${i + 1}</td><td><b>${esc(d.driver)}</b> <span class="muted sm-hide">${esc(d.name || "")}</span></td><td class="muted sm-hide">${esc(d.team || "")}</td>
       <td class="n">${d.effect_pct > 0 ? "+" : ""}${d.effect_pct.toFixed(2)}%</td>
       <td><div class="dv"><i style="width:${6 + (94 * (d.effect_pct - lo)) / Math.max(1e-9, hi - lo)}%"></i></div></td><td class="n dim sm-hide">${num(d.laps)}</td></tr>`).join("") + `</tbody></table>`;
 }
 
 if (location.hash === "#model") showTab("model");
+
+
+// ---- predicted vs actual for one backtested race --------------------------------------------------
+const PV = { cache: {}, key: null, drv: "all" };
+const q = (arr, p) => { const a = arr.slice().sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.max(0, Math.round(p * (a.length - 1))))]; };
+const median = (a) => q(a, 0.5);
+const compColor = (c) => compound(c)[1];
+
+function initPredVsActual() {
+  const races = M.report.backtest.races.slice().reverse();           // newest first
+  const sel = $("pvrace");
+  if (!races.length) { $("pvgrid").style.display = "none"; $("pvsum").textContent = "No backtested races yet."; return; }
+  sel.innerHTML = races.map((x) => `<option value="${x.session_key}">${x.year} ${esc(x.name || x.circuit)}</option>`).join("");
+  PV.key = races.some((x) => x.session_key === PV.key) ? PV.key : races[0].session_key;
+  sel.value = PV.key;
+  sel.addEventListener("change", () => { PV.key = Number(sel.value); PV.drv = "all"; loadPredVsActual(); });
+  $("pvdrv").addEventListener("change", () => { PV.drv = $("pvdrv").value; drawPredVsActual(); });
+  loadPredVsActual();
+}
+
+async function loadPredVsActual() {
+  $("pvsum").textContent = "Loading…";
+  if (!PV.cache[PV.key]) {
+    try { PV.cache[PV.key] = await getJSON(`/api/analysis/model/race?session_key=${PV.key}`); }
+    catch (e) { $("pvsum").textContent = e.message; $("pvscatter").innerHTML = $("pvlaps").innerHTML = ""; return; }
+  }
+  const d = PV.cache[PV.key];
+  const n = {}; for (const l of d.laps) n[l.d] = (n[l.d] || 0) + 1;
+  const order = d.drivers.slice().sort((x, y) => n[y] - n[x] || x.localeCompare(y));      // drivers with the most laps first
+  $("pvdrv").innerHTML = `<option value="all">All drivers</option>` + order.map((x) => `<option value="${esc(x)}">${esc(x)} (${n[x]} laps)</option>`).join("");
+  $("pvdrv").value = PV.drv;
+  drawPredVsActual();
+}
+
+function drawPredVsActual() {
+  const d = PV.cache[PV.key];
+  if (!d) return;
+  const mine = PV.drv === "all" ? d.laps : d.laps.filter((l) => l.d === PV.drv);
+  const scored = mine.filter((l) => !l.early);
+  const err = scored.length ? scored.reduce((a, l) => a + Math.abs(l.actual - l.pred), 0) / scored.length : null;
+  const pre = d.mae_pre != null && PV.drv === "all" ? `; before the race, from history alone, it was ${d.mae_pre.toFixed(2)} s` : "";
+  $("pvsum").innerHTML = `${esc(d.name)} ${d.year}: after calibrating on laps 2 to ${d.calib_laps}, the average error is <b>${err == null ? "–" : err.toFixed(2) + " s"}</b> per lap over ${scored.length} laps${PV.drv === "all" ? "" : " by " + esc(PV.drv)}${pre}.`;
+  $("pvscatter").innerHTML = scatterSvg(scored);
+  $("pvlaps").innerHTML = lapsSvg(d, mine);
+}
+
+function axis(lo, hi, n) { return Array.from({ length: n }, (_, i) => lo + ((hi - lo) * i) / (n - 1)); }
+
+function scatterSvg(laps) {
+  if (laps.length < 5) return `<div class="empty">Too few laps to plot.</div>`;
+  const W = 420, H = 380, L = 52, R = 12, T = 10, B = 44, vals = laps.flatMap((l) => [l.actual, l.pred]);
+  const lo = Math.floor(q(vals, 0.005) - 0.3), hi = Math.ceil(q(vals, 0.995) + 0.3);
+  const X = (v) => L + ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (W - L - R);
+  const Y = (v) => T + (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - T - B);
+  const ticks = axis(lo, hi, 5);
+  const band = `${X(lo)},${Y(lo + 1)} ${X(hi - 1)},${Y(hi)} ${X(hi)},${Y(hi)} ${X(hi)},${Y(hi - 1)} ${X(lo + 1)},${Y(lo)} ${X(lo)},${Y(lo)}`;
+  const dots = laps.map((l) => `<circle cx="${X(l.pred).toFixed(1)}" cy="${Y(l.actual).toFixed(1)}" r="2.6" fill="${compColor(l.comp)}" fill-opacity=".7"><title>${esc(`${l.d} lap ${l.lap}: predicted ${lapTime(l.pred)}, actual ${lapTime(l.actual)} (${(l.actual - l.pred >= 0 ? "+" : "−") + Math.abs(l.actual - l.pred).toFixed(2)} s) · ${l.comp.toLowerCase()}, ${l.age} laps old`)}</title></circle>`).join("");
+  return `<svg class="pv" viewBox="0 0 ${W} ${H}" role="img" aria-label="Predicted against actual lap time">
+    <polygon points="${band}" fill="#4c8dff" fill-opacity=".12"/>
+    ${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}" stroke="#2a2e38"/><text x="${L - 6}" y="${(Y(t) + 4).toFixed(1)}" text-anchor="end">${lapTime(t).replace(/\.\d+$/, "")}</text>`).join("")}
+    ${ticks.map((t) => `<text x="${X(t).toFixed(1)}" y="${H - B + 16}" text-anchor="middle">${lapTime(t).replace(/\.\d+$/, "")}</text>`).join("")}
+    <line x1="${X(lo)}" y1="${Y(lo)}" x2="${X(hi)}" y2="${Y(hi)}" stroke="#7fb4ff" stroke-width="1.2" stroke-dasharray="4 3"/>
+    ${dots}
+    <text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle" class="ttl">Predicted lap time</text>
+    <text transform="translate(12 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle" class="ttl">Actual lap time</text></svg>
+    <div class="legend"><span>Dashed: perfect</span><span>Shaded: ±1 s</span><span><i class="dot" style="background:var(--soft)"></i>Soft</span><span><i class="dot" style="background:var(--medium)"></i>Medium</span><span><i class="dot" style="background:var(--hard)"></i>Hard</span></div>`;
+}
+
+function lapsSvg(d, mine) {
+  if (mine.length < 5) return `<div class="empty">Too few laps to plot.</div>`;
+  const W = 640, H = 380, L = 56, R = 12, T = 10, B = 44;
+  const byLap = {};
+  for (const l of mine) (byLap[l.lap] = byLap[l.lap] || []).push(l);
+  const field = PV.drv === "all";
+  const pts = Object.keys(byLap).map(Number).sort((a, b) => a - b).map((n) => {
+    const g = byLap[n];
+    return field ? { lap: n, actual: median(g.map((l) => l.actual)), pred: median(g.map((l) => l.pred)), early: g[0].early, comp: null, d: `${g.length} drivers` }
+      : { lap: n, actual: g[0].actual, pred: g[0].pred, early: g[0].early, comp: g[0].comp, d: g[0].d, age: g[0].age };
+  });
+  const vals = pts.flatMap((p) => [p.actual, p.pred]);
+  const lo = Math.floor(q(vals, 0.01) - 0.3), hi = Math.ceil(q(vals, 0.99) + 0.3), maxLap = Math.max(...pts.map((p) => p.lap)), minLap = Math.min(...pts.map((p) => p.lap));
+  const X = (n) => L + ((n - minLap) / Math.max(1, maxLap - minLap)) * (W - L - R);
+  const Y = (v) => T + (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - T - B);
+  const ticks = axis(lo, hi, 5), xt = []; for (let n = Math.ceil(minLap / 10) * 10; n <= maxLap; n += 10) xt.push(n);
+  const line = pts.map((p) => `${X(p.lap).toFixed(1)},${Y(p.pred).toFixed(1)}`).join(" ");
+  const dots = pts.map((p) => {
+    const col = p.comp ? compColor(p.comp) : "#e8e8ea";
+    const tip = `${p.d} lap ${p.lap}${field ? " (median)" : ""}: actual ${lapTime(p.actual)}, predicted ${lapTime(p.pred)}${p.early ? " · used to calibrate" : ""}`;
+    return p.early ? `<circle cx="${X(p.lap).toFixed(1)}" cy="${Y(p.actual).toFixed(1)}" r="3" fill="none" stroke="${col}" stroke-width="1.4"><title>${esc(tip)}</title></circle>`
+      : `<circle cx="${X(p.lap).toFixed(1)}" cy="${Y(p.actual).toFixed(1)}" r="3" fill="${col}"><title>${esc(tip)}</title></circle>`;
+  }).join("");
+  return `<svg class="pv" viewBox="0 0 ${W} ${H}" role="img" aria-label="Actual lap times and predicted lap times by lap">
+    ${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}" stroke="#2a2e38"/><text x="${L - 6}" y="${(Y(t) + 4).toFixed(1)}" text-anchor="end">${lapTime(t).replace(/\.\d+$/, "")}</text>`).join("")}
+    ${xt.map((n) => `<text x="${X(n).toFixed(1)}" y="${H - B + 16}" text-anchor="middle">${n}</text>`).join("")}
+    <polyline points="${line}" fill="none" stroke="#7fb4ff" stroke-width="1.6" stroke-dasharray="5 3"/>
+    ${dots}
+    <text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle" class="ttl">Lap</text>
+    <text transform="translate(12 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle" class="ttl">Lap time</text></svg>
+    <div class="legend"><span><i class="dot" style="background:#e8e8ea"></i>${field ? "Actual (field median)" : "Actual lap"}</span><span><i class="hollow"></i>Used to calibrate</span><span style="color:#7fb4ff">- - - Predicted</span></div>`;
+}

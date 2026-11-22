@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 
 import numpy as np
 
-from .features import Frame, load_frame
+from .features import COMPOUNDS, Frame, load_frame
 from .model import PaceModel, Params
 from .store import Store
 
@@ -82,6 +82,35 @@ def evaluate(frame: Frame, params: Params, r: int, calib_laps: int = CALIB_LAPS)
         "driver_mae": float(np.mean(d_err)) if d_err else None, "driver_mae_base": float(np.mean(d_base)) if d_base else None,
         "rank_corr": _rank_corr(np.array(pre), np.array(act)) if pre else None,
     }
+
+
+def race_detail(frame: Frame, params: Params, r: int, calib_laps: int = CALIB_LAPS) -> dict | None:
+    """Every representative lap of race ``r`` with what the model (trained only on earlier races) predicted:
+    ``pred`` after recalibrating on the first laps, ``pre`` from history alone. For the page's plots."""
+    race = frame.races[r]
+    try:
+        m = PaceModel(frame, params).fit(as_of=race["date"])
+    except ValueError:
+        return None
+    base = m.base_log(race["circuit_key"], race["year"])
+    a, b = frame.sl[r]
+    xb, ylog, t, lap, comp = m.row_effects(slice(a, b)), frame.y[a:b], frame.t[a:b], frame.lap[a:b], frame.comp[a:b]
+    uniq = np.unique(lap)
+    cutoff = int(uniq[min(calib_laps, len(uniq)) - 1])
+    early = lap <= cutoff
+    level = m.calibrate(base if base is not None else 0.0, ylog[early] if early.sum() >= 10 else ylog, xb[early] if early.sum() >= 10 else xb)
+    pred = np.exp(level + xb)
+    pre = np.exp(base + xb) if base is not None else None
+    age = np.rint(10.0 * frame.X[a:b][np.arange(b - a), 3 + comp]).astype(int)
+    late = ~early
+    laps = [{"d": frame.drivers[int(frame.drv[a + i])], "lap": int(lap[i]), "actual": round(float(t[i]), 3),
+             "pred": round(float(pred[i]), 3), "pre": None if pre is None else round(float(pre[i]), 3),
+             "comp": COMPOUNDS[int(comp[i])], "age": int(age[i]), "early": bool(early[i])} for i in range(b - a)]
+    return {"session_key": race["session_key"], "year": race["year"], "name": race["name"], "circuit": race["circuit"],
+            "calib_laps": cutoff, "n": int(late.sum()),
+            "mae": float(np.mean(np.abs(t[late] - pred[late]))) if late.any() else None,
+            "mae_pre": float(np.mean(np.abs(t[late] - pre[late]))) if pre is not None and late.any() else None,
+            "drivers": sorted({x["d"] for x in laps}), "laps": laps}
 
 
 def run(frame: Frame, params: Params, targets: list[int] | None = None) -> list[dict]:

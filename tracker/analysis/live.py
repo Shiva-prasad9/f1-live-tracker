@@ -285,6 +285,16 @@ class LiveObserver:
         return statistics.median(vals) if vals else self.carry_gap.get(car)
 
     # ---- output --------------------------------------------------------------------------
+    def history(self, car: str) -> dict | None:
+        """Every lap handed to the predictor for one car (by car number), for the lap-time chart."""
+        d = self.state.drivers.get(car)
+        if d is None:
+            return None
+        code = d.get("Tla") or car
+        laps = [{"lap": r["lap"], "actual": r["actual"], "pred": r["pred"], "delta": r["delta"],
+                 "clean": r["clean"], "code": r["reason"]} for r in self.pred.history.get(code, [])]
+        return {"car": car, "code": code, "laps": laps}
+
     def snapshot(self) -> dict:
         cars = {}
         for car, d in self.state.drivers.items():

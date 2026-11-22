@@ -268,6 +268,21 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
         from .analysis import service
         return web.json_response(await asyncio.get_running_loop().run_in_executor(None, service.MODEL.get))
 
+    async def analysis_model_race(request):
+        from .analysis import service
+        try:
+            key = int(request.query.get("session_key", ""))
+        except ValueError:
+            return web.json_response({"error": "session_key required"}, status=400)
+        data = await asyncio.get_running_loop().run_in_executor(None, service.model_race, key)
+        return web.json_response(data) if data else web.json_response({"error": "that race is not in the model data"}, status=404)
+
+    async def pace_history(request):
+        eng = engine_ref.get("engine")
+        pace = getattr(eng, "pace", None)
+        data = pace.history(request.query.get("car", "")) if pace is not None else None
+        return web.json_response(data) if data else web.json_response({"error": "no predictions for this car"}, status=404)
+
     async def analysis_ingest(request):
         from .analysis import ingest, service
         try:
@@ -318,6 +333,8 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
     app.router.add_get("/api/analysis/race", analysis_race)
     app.router.add_get("/api/analysis/status", analysis_status)
     app.router.add_get("/api/analysis/model", analysis_model)
+    app.router.add_get("/api/analysis/model/race", analysis_model_race)
+    app.router.add_get("/api/pace/history", pace_history)
     app.router.add_post("/api/analysis/ingest", analysis_ingest)
     app.router.add_static("/static", WEB)
     return app

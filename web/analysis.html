@@ -68,6 +68,11 @@
   .tabs button { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 600; padding: 10px 16px; cursor: pointer;
     border-bottom: 2px solid transparent; margin-bottom: -1px; }
   .tabs button:hover { color: var(--text); } .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--red); }
+  .pvgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 12px; margin-top: 4px; }
+  .ctitle { font-weight: 600; margin-bottom: 6px; } .pvsum { color: var(--muted); font-size: 12.5px; align-self: center; flex: 1 1 240px; }
+  svg.pv { width: 100%; height: auto; display: block; } svg.pv text { fill: var(--muted); font-size: 11px; }
+  svg.pv .ttl { font-size: 11.5px; }
+  @media (max-width: 860px) { .pvgrid { grid-template-columns: minmax(0, 1fr); } }
   .verdict { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
   .verdict b { font-size: 17px; display: block; margin-bottom: 2px; } .verdict p { margin: 0; color: var(--muted); }
   .verdict .chip { font-size: 13px; padding: 3px 12px; }
@@ -81,7 +86,8 @@
   .spin { display: inline-block; width: 16px; height: 16px; border: 2px solid #444a5a; border-top-color: var(--red); border-radius: 50%;
     animation: sp .8s linear infinite; vertical-align: -3px; margin-right: 10px; } @keyframes sp { to { transform: rotate(360deg); } }
   .dv { position: relative; height: 8px; min-width: 120px; background: var(--panel2); border-radius: 5px; } .dv i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: #4c8dff; }
-  @media (max-width: 860px) { .sm-hide { display: none; } #model td, #model th { padding-left: 6px; padding-right: 6px; } .cellbar { min-width: 0; } .dv { min-width: 56px; } .cellbar i { right: 6px; } #model td:first-child, #model th:first-child { white-space: normal; } }
+  @media (max-width: 860px) { .sm-hide { display: none; } th .info { margin-left: 3px; } #races td, #races th { padding-left: 6px; padding-right: 6px; } #races td:nth-child(2), #races th:nth-child(2) { white-space: normal; } #model td, #model th { padding-left: 6px; padding-right: 6px; } .cellbar { min-width: 0; } .dv { min-width: 56px; } .cellbar i { right: 6px; } #model td:first-child, #model th:first-child { white-space: normal; } }
+  @media (max-width: 520px) { #model td, #model th, #races td, #races th { padding-left: 4px; padding-right: 4px; } }
   @media (max-width: 640px) { h1 { font-size: 19px; } .stat b { font-size: 20px; } select { min-width: 130px; } }
 </style>
 </head>
@@ -105,7 +111,7 @@
   <div class="stats" id="stats"></div>
   <div class="card" style="margin-top:10px">
     <div class="update">
-      <label class="f">Seasons to download
+      <label class="f">Seasons to download<i data-info="update"></i>
         <select id="seasons"></select>
       </label>
       <button class="primary" id="update">Update dataset</button>
@@ -114,16 +120,6 @@
       </div>
     </div>
     <div class="note" id="jobnote" role="status" aria-live="polite">Downloads only races that are missing; it is safe to stop and run again.</div>
-    <details>
-      <summary>What does "representative" mean?</summary>
-      <ul>
-        <li>A lap is kept for pace modelling only if it is none of the following. Excluded laps stay in the table with the reason shown.</li>
-        <li><b>Lap 1</b>, <b>in-laps</b> and <b>out-laps</b> (pit stops change the lap time).</li>
-        <li><b>Safety car, VSC or red flag</b> periods.</li>
-        <li><b>Traffic</b>: median gap to the car ahead under 1.5 s (dirty air slows the car).</li>
-        <li><b>Slow laps</b>: more than 7% slower than the race median (spins, damage, off-track).</li>
-      </ul>
-    </details>
   </div>
 
   <h2>Races</h2>
@@ -136,7 +132,7 @@
   <div class="filters">
     <label class="f">Race <select id="race"></select></label>
     <label class="f">Driver <select id="driver"></select></label>
-    <label class="check"><input type="checkbox" id="onlyclean"> Representative laps only</label>
+    <label class="check"><input type="checkbox" id="onlyclean"> Representative laps only<i data-info="only_clean"></i></label>
   </div>
   <div class="card" id="detail"></div>
   </div>
@@ -145,6 +141,7 @@
     <div id="model"></div>
   </div>
 </div>
+<script src="/static/tips.js"></script>
 <script src="/static/analysis.js"></script>
 </body>
 </html>

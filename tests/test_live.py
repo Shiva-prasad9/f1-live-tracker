@@ -292,3 +292,40 @@ def test_openf1_replay_emits_the_lap_counter_and_session_identity(monkeypatch):
     assert [m[2]["CurrentLap"] for m in counts if not m[3]] == [2, 3, 4, 5]              # the counter follows the leader
     info = next(m[2] for m in msgs if m[1] == "SessionInfo")
     assert info["Key"] == 77 and info["StartDate"] == iso(0) and info["Meeting"]["Circuit"] == {"Key": 14, "ShortName": "Interlagos"}
+
+
+# ---- per-car history for the tower chart ---------------------------------------------------------
+def test_observer_history_lists_a_cars_laps_with_their_tags(world):
+    f = Feed(world)
+    for n in range(2, 8):
+        f.lap(n)
+    f.lap(8, gap="+0.5")
+    h = f.obs.history("1")
+    assert h["code"] == "AAA" and [x["lap"] for x in h["laps"]] == list(range(2, 9))
+    assert set(h["laps"][0]) == {"lap", "actual", "pred", "delta", "clean", "code"}
+    assert h["laps"][-1]["code"] == "traffic" and not h["laps"][-1]["clean"] and h["laps"][2]["clean"]
+    assert f.obs.history("99") is None                                              # unknown car
+
+
+def test_pace_history_route(world):
+    import asyncio
+    import types
+    from aiohttp.test_utils import TestClient, TestServer
+    from tracker import server
+    f = Feed(world)
+    for n in range(2, 6):
+        f.lap(n)
+
+    async def go():
+        for ref, car, status in (({}, "1", 404),                                      # no engine yet
+                                 ({"engine": types.SimpleNamespace(pace=None)}, "1", 404),   # an engine without predictions
+                                 ({"engine": types.SimpleNamespace(pace=f.obs)}, "99", 404),
+                                 ({"engine": types.SimpleNamespace(pace=f.obs)}, "1", 200)):
+            async with TestClient(TestServer(server.make_app(ref, server.Broadcaster()))) as c:
+                r = await c.get(f"/api/pace/history?car={car}")
+                assert r.status == status
+                if status == 200:
+                    body = await r.json()
+                    assert body["code"] == "AAA" and len(body["laps"]) == 4
+
+    asyncio.run(go())

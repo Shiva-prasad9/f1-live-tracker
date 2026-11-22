@@ -49,7 +49,7 @@ In the page:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt      # adds pytest + matplotlib
-pytest                                   # 73 tests
+pytest                                   # 84 tests
 
 python -m tracker live                                   # same as run.py live
 python -m tracker serve                                  # same as run.py replay (race picker in the browser)
@@ -72,7 +72,9 @@ tyre-degradation work. "Update dataset" on that page (or `analysis-ingest`) down
 missing races and pauses cleanly if OpenF1 is locked during a live session. Data lives in
 `data/analysis/analysis.db` (git-ignored); the raw payloads are kept so `analysis-rebuild` can re-tag without
 downloading. Code: `tracker/analysis/` (never imports the server). Races that OpenF1 has no laps for (e.g. the
-cancelled 2023 Emilia Romagna GP) show as "No data".
+cancelled 2023 Emilia Romagna GP) show as "No data". Every unfamiliar term (representative lap, lap status,
+conditions, Δ…) has an **ⓘ** icon: hover it, tap it on a phone, or tab to it, for a plain-language definition
+(`web/tips.js` holds the glossary).
 
 ### Pace model
 
@@ -84,7 +86,9 @@ it, with settings tuned on pre-2026 races so that 2026 is an untouched test. It 
 first 5 laps, against 2.6 s for the baseline, but about 1.4 s before the race, so it is meant for live use with
 calibration rather than as a stand-alone forecast. The tab also shows tyre degradation per circuit (compare
 circuits, not compounds: compound choice is strategic, so compound differences are unreliable) and a driver pace
-ranking. The report is cached in `data/analysis/model_report.json` and rebuilt when the dataset changes.
+ranking. A **Predicted vs actual** section plots any backtested race: a scatter of predicted against actual lap
+time and a lap-by-lap chart (for one driver or the field median) so you can see how closely the model follows the
+race. The report is cached in `data/analysis/model_report.json` and rebuilt when the dataset changes.
 
 Live mode saves every raw feed message to `recordings/<date>.jsonl` (git-ignored); replay it with
 `python -m tracker replay --file recordings/<date>.jsonl`. `replays/` holds the bundled recording.
@@ -95,7 +99,8 @@ In live mode and in replays of races, the timing tower shows a **Δ** column: ea
 pace model predicts for that car on its tyre, tyre age, fuel load and track temperature. Negative (green) is
 quicker than predicted, positive (orange) slower; laps in traffic, in the pits or under a safety car are faded, and
 hovering a car shows the predicted time and its last three representative laps (an "Off pace" badge appears when
-those average 0.8 s off). Toggle it with the **Δ pace** button or the `D` key. It needs only what the free live feed
+those average 0.8 s off). A small chart at the bottom of the tower plots the car you hover or pin: its actual lap times against the model's
+prediction. Toggle the column with the **Δ pace** button or the `D` key. It needs only what the free live feed
 carries (lap times, intervals, tyres, weather), never car telemetry, and works from the dataset above (run
 `analysis-ingest` once; without it the column simply does not appear).
 

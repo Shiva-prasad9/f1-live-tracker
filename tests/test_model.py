@@ -249,3 +249,55 @@ def test_tune_never_looks_at_the_holdout_season(frame, monkeypatch):
     monkeypatch.setattr(backtest, "run", lambda fr, p, targets=None: (seen.extend(targets or []), real(fr, p, targets))[1])
     backtest.tune(frame, {"half_life": (180.0,), "lam_driver": (100.0,), "lam_circuit": (300.0,)})
     assert seen and all(frame.races[i]["year"] < backtest.HOLDOUT_FROM for i in seen)
+
+
+# ---- predicted vs actual for one race (the page's plots) -------------------------------------
+def test_race_detail_lists_every_lap_with_both_predictions(frame):
+    last = len(frame.races) - 1
+    d = backtest.race_detail(frame, LOOSE, last)
+    a, b = frame.sl[last]
+    assert len(d["laps"]) == b - a and d["drivers"] == sorted(DRIVERS) and d["session_key"] == frame.races[last]["session_key"]
+    lap = d["laps"][0]
+    assert set(lap) == {"d", "lap", "actual", "pred", "pre", "comp", "age", "early"} and lap["comp"] in ("SOFT", "MEDIUM", "HARD")
+    assert {x["early"] for x in d["laps"] if x["lap"] <= d["calib_laps"]} == {True}
+    assert {x["early"] for x in d["laps"] if x["lap"] > d["calib_laps"]} == {False}
+    assert d["n"] == sum(not x["early"] for x in d["laps"])
+    assert d["mae"] == pytest.approx(sum(abs(x["actual"] - x["pred"]) for x in d["laps"] if not x["early"]) / d["n"], abs=1e-2)
+    assert d["mae"] < d["mae_pre"] + 0.5 and d["mae"] < 0.3                         # calibrated on the first laps: close
+    ages = {(x["d"], x["lap"]): x["age"] for x in d["laps"]}
+    assert ages[("AAA", 10)] == 10 and ages[("AAA", 40)] == 40 - 15 + 1             # AAA pits on lap 15: age restarts (generator convention)
+    assert backtest.race_detail(frame, LOOSE, 0) is None                            # nothing earlier to learn from
+
+
+def test_race_detail_without_history_still_calibrates_from_the_race(frame):
+    first_at_its_circuit = 3        # 2023 races come in circuit order 1..4, so index 3 is circuit 4's first edition
+    assert frame.races[first_at_its_circuit]["circuit_key"] == 4 and frame.races[first_at_its_circuit]["year"] == 2023
+    d = backtest.race_detail(frame, LOOSE, first_at_its_circuit)
+    assert d is not None and d["mae"] is not None                                    # level comes from the race's own early laps
+    assert d["mae_pre"] is None and all(x["pre"] is None for x in d["laps"])         # but there is no "before the race" figure
+
+
+def test_service_and_routes_for_race_detail(tmp_path, monkeypatch):
+    import asyncio
+    from aiohttp.test_utils import TestClient, TestServer
+    from tracker import server
+    from tracker.analysis import live
+    monkeypatch.setattr(service, "MODEL_CACHE", tmp_path / "none.json")              # never read the real report in a test
+    live._MODEL_CACHE.update(fp=None, frame=None)
+    store = Store(tmp_path / "t.db")
+    races = fill_store(store)
+    key = races[-1]["session_key"]
+    d = service.model_race(key, store)
+    assert d and d["session_key"] == key and d["laps"] and d["mae"] is not None
+    assert service.model_race(1, store) is None and service.model_race(key, Store(tmp_path / "empty.db")) is None
+    monkeypatch.setattr(service, "Store", lambda: store)
+
+    async def go():
+        async with TestClient(TestServer(server.make_app({}, server.Broadcaster()))) as c:
+            ok = await c.get(f"/api/analysis/model/race?session_key={key}")
+            assert ok.status == 200 and (await ok.json())["laps"]
+            assert (await c.get("/api/analysis/model/race?session_key=1")).status == 404
+            assert (await c.get("/api/analysis/model/race")).status == 400
+
+    asyncio.run(go())
+    live._MODEL_CACHE.update(fp=None, frame=None)
