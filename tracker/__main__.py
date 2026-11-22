@@ -1,4 +1,4 @@
-"""python -m tracker {live,serve,replay,build-track,validate,analysis-ingest,analysis-rebuild,analysis-status}"""
+"""python -m tracker {live,serve,replay,build-track,validate,analysis-ingest,analysis-rebuild,analysis-status,analysis-model}"""
 from __future__ import annotations
 
 import argparse
@@ -72,10 +72,27 @@ def main(argv=None) -> int:
     ai.add_argument("--include-sprint", action="store_true")
     sub.add_parser("analysis-rebuild", help="re-tag stored laps after changing a threshold (no download)")
     sub.add_parser("analysis-status", help="what the analysis dataset holds")
+    sub.add_parser("analysis-model", help="fit the pace model, backtest it and print the result")
 
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
+
+    if args.cmd == "analysis-model":
+        from .analysis import service
+        rep = service.MODEL.compute(force=True)
+        b = rep["backtest"]
+        print(f"model fitted on {rep['data']['races']} dry races, {rep['data']['laps']} laps; settings {rep['params']}")
+        print(f"{'':<12}{'races':>6}{'baseline':>10}{'model':>8}{'calibrated':>12}{'shape only':>12}   (mean abs error, s per lap)")
+        for name in ("validation", "holdout"):
+            x = b[name]
+            if x["races"]:
+                print(f"{name:<12}{x['races']:>6}{x['baseline']:>10.2f}{x['model']:>8.2f}{x['cal']:>12.2f}{x['oracle']:>12.2f}")
+        print(f"gate: {'PASS' if rep['gate']['passed'] else 'NOT YET'}: {rep['gate']['reason']}")
+        print(f"fuel burn + track evolution: {rep['fuel_seconds_per_race']:.2f} s over a race distance")
+        for c in rep["caveats"]:
+            print(f"note: {c}")
+        return 0
 
     if args.cmd in ("analysis-ingest", "analysis-rebuild", "analysis-status"):
         from .analysis import ingest, service

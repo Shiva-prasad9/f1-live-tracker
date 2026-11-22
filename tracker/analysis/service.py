@@ -1,10 +1,11 @@
 """What the web layer needs: dataset coverage, one race's lap table, and a background ingest job."""
 from __future__ import annotations
 
+import json
 import threading
 
-from . import ingest
-from .store import Store
+from . import backtest, ingest
+from .store import ROOT, Store
 
 STATE_FIELDS = ("state", "done", "total", "current", "message", "ok", "empty", "error", "skipped")
 
@@ -89,3 +90,65 @@ class IngestJob:
 
 
 JOB = IngestJob()
+
+
+# ---- pace model report: computed in the background, cached on disk, rebuilt when the dataset changes ----
+MODEL_CACHE = ROOT / "data" / "analysis" / "model_report.json"
+
+
+def fingerprint(store: Store) -> str:
+    ok = [s for s in store.sessions() if s["status"] == "ok"]
+    return f"{len(ok)}|{max((s['ingested_at'] or '' for s in ok), default='')}|{sum(s['n_clean'] or 0 for s in ok)}"
+
+
+class ModelJob:
+    def __init__(self, store: Store | None = None, cache=MODEL_CACHE):
+        self._store, self._cache = store, cache
+        self._lock = threading.Lock()
+        self._running, self._error = False, ""
+
+    def _fresh(self, store: Store) -> dict | None:
+        try:
+            rep = json.loads(self._cache.read_text())
+        except (OSError, ValueError):
+            return None
+        return rep if rep.get("fingerprint") == fingerprint(store) else None
+
+    def compute(self, store: Store | None = None, force: bool = False) -> dict:
+        """Build (or load) the report synchronously."""
+        store = store or self._store or Store()
+        rep = None if force else self._fresh(store)
+        if rep is None:
+            rep = backtest.build_report(store)
+            rep["fingerprint"] = fingerprint(store)
+            self._cache.parent.mkdir(parents=True, exist_ok=True)
+            self._cache.write_text(json.dumps(rep))
+        return rep
+
+    def get(self) -> dict:
+        """What the page polls: the report when ready, else starts the computation."""
+        store = self._store or Store()
+        rep = self._fresh(store)
+        if rep is not None:
+            return {"state": "ready", "report": rep}
+        with self._lock:
+            if self._running:
+                return {"state": "computing"}
+            if self._error:
+                err, self._error = self._error, ""
+                return {"state": "error", "message": err}
+            self._running = True
+        threading.Thread(target=self._run, args=(store,), daemon=True).start()
+        return {"state": "computing"}
+
+    def _run(self, store: Store) -> None:
+        try:
+            self.compute(store, force=True)
+        except Exception as e:  # noqa: BLE001  (shown on the page)
+            self._error = "Not enough data to fit the model yet: " + str(e) if isinstance(e, ValueError) else str(e)
+        finally:
+            with self._lock:
+                self._running = False
+
+
+MODEL = ModelJob()

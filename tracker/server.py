@@ -249,6 +249,10 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
         from .analysis import service
         return web.json_response(service.JOB.snapshot())
 
+    async def analysis_model(_):
+        from .analysis import service
+        return web.json_response(await asyncio.get_running_loop().run_in_executor(None, service.MODEL.get))
+
     async def analysis_ingest(request):
         from .analysis import ingest, service
         try:
@@ -298,6 +302,7 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
     app.router.add_get("/api/analysis/coverage", analysis_coverage)
     app.router.add_get("/api/analysis/race", analysis_race)
     app.router.add_get("/api/analysis/status", analysis_status)
+    app.router.add_get("/api/analysis/model", analysis_model)
     app.router.add_post("/api/analysis/ingest", analysis_ingest)
     app.router.add_static("/static", WEB)
     return app

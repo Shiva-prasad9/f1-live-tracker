@@ -64,6 +64,24 @@
   details { margin-top: 10px; color: var(--muted); font-size: 13px; } details summary { cursor: pointer; color: var(--text); }
   details ul { margin: 8px 0 0; padding-left: 20px; } details li { margin: 3px 0; }
   .more { text-align: center; padding: 12px 0 2px; }
+  .tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+  .tabs button { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 600; padding: 10px 16px; cursor: pointer;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs button:hover { color: var(--text); } .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--red); }
+  .verdict { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+  .verdict b { font-size: 17px; display: block; margin-bottom: 2px; } .verdict p { margin: 0; color: var(--muted); }
+  .verdict .chip { font-size: 13px; padding: 3px 12px; }
+  .stat small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+  .stat.best b { color: var(--good); }
+  td.good { color: var(--good); font-weight: 600; } td.dim { color: var(--muted); }
+  .cellbar { position: relative; min-width: 96px; } .cellbar i { position: absolute; right: 10px; bottom: 3px; height: 3px; border-radius: 2px; background: #e1060088; }
+  tr.first td { background: #20242c; font-weight: 600; }
+  .spacer { height: 6px; } .notes { margin: 8px 0 0; padding-left: 20px; color: var(--muted); } .notes li { margin: 5px 0; }
+  .loading { padding: 40px 12px; text-align: center; color: var(--muted); }
+  .spin { display: inline-block; width: 16px; height: 16px; border: 2px solid #444a5a; border-top-color: var(--red); border-radius: 50%;
+    animation: sp .8s linear infinite; vertical-align: -3px; margin-right: 10px; } @keyframes sp { to { transform: rotate(360deg); } }
+  .dv { position: relative; height: 8px; min-width: 120px; background: var(--panel2); border-radius: 5px; } .dv i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: #4c8dff; }
+  @media (max-width: 860px) { .sm-hide { display: none; } #model td, #model th { padding-left: 6px; padding-right: 6px; } .cellbar { min-width: 0; } .dv { min-width: 56px; } .cellbar i { right: 6px; } #model td:first-child, #model th:first-child { white-space: normal; } }
   @media (max-width: 640px) { h1 { font-size: 19px; } .stat b { font-size: 20px; } select { min-width: 130px; } }
 </style>
 </head>
@@ -77,6 +95,12 @@
     <a class="back" href="/">← Live tracker</a>
   </header>
 
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="t-data" aria-selected="true" aria-controls="tab-data">Dataset</button>
+    <button role="tab" id="t-model" aria-selected="false" aria-controls="tab-model">Pace model</button>
+  </nav>
+
+  <div id="tab-data" role="tabpanel" aria-labelledby="t-data">
   <h2>Dataset</h2>
   <div class="stats" id="stats"></div>
   <div class="card" style="margin-top:10px">
@@ -115,6 +139,11 @@
     <label class="check"><input type="checkbox" id="onlyclean"> Representative laps only</label>
   </div>
   <div class="card" id="detail"></div>
+  </div>
+
+  <div id="tab-model" role="tabpanel" aria-labelledby="t-model" hidden>
+    <div id="model"></div>
+  </div>
 </div>
 <script src="/static/analysis.js"></script>
 </body>

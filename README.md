@@ -49,7 +49,7 @@ In the page:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt      # adds pytest + matplotlib
-pytest                                   # 35 tests
+pytest                                   # 58 tests
 
 python -m tracker live                                   # same as run.py live
 python -m tracker serve                                  # same as run.py replay (race picker in the browser)
@@ -60,6 +60,7 @@ python -m tracker build-track --circuit Interlagos       # tracks/interlagos.jso
 python -m tracker analysis-ingest                        # lap dataset, 2023 onwards (resumable; a few minutes per season)
 python -m tracker analysis-status                        # what the dataset holds
 python -m tracker analysis-rebuild                       # re-tag laps after changing a threshold, no download
+python -m tracker analysis-model                         # fit the pace model, backtest it, print the verdict
 ```
 
 ## Lap dataset (analysis)
@@ -72,6 +73,18 @@ missing races and pauses cleanly if OpenF1 is locked during a live session. Data
 `data/analysis/analysis.db` (git-ignored); the raw payloads are kept so `analysis-rebuild` can re-tag without
 downloading. Code: `tracker/analysis/` (never imports the server). Races that OpenF1 has no laps for (e.g. the
 cancelled 2023 Emilia Romagna GP) show as "No data".
+
+### Pace model
+
+The **Pace model** tab fits a regression on the representative dry laps (log lap time = race level + fuel burn +
+tyre compound and degradation + driver), then backtests it: every race is predicted using only the races before
+it, with settings tuned on pre-2026 races so that 2026 is an untouched test. It reports the error against
+"same as last year", and whether the model passes the gate (calibrated error under 1 s, beating the baseline in
+70% of races). Result with the 2023-2026 data: about 0.95 s per lap on the 2026 holdout after recalibrating on the
+first 5 laps, against 2.6 s for the baseline, but about 1.4 s before the race, so it is meant for live use with
+calibration rather than as a stand-alone forecast. The tab also shows tyre degradation per circuit (compare
+circuits, not compounds: compound choice is strategic, so compound differences are unreliable) and a driver pace
+ranking. The report is cached in `data/analysis/model_report.json` and rebuilt when the dataset changes.
 
 Live mode saves every raw feed message to `recordings/<date>.jsonl` (git-ignored); replay it with
 `python -m tracker replay --file recordings/<date>.jsonl`. `replays/` holds the bundled recording.

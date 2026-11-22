@@ -276,3 +276,121 @@ async function loadCoverage(full) {
     $("stats").innerHTML = ""; $("races").innerHTML = `<div class="empty"><b>Could not reach the dataset</b>${esc(e.message)}</div>`;
   }
 })();
+
+// ---- tabs ----------------------------------------------------------------------------------------
+function showTab(name) {
+  for (const t of ["data", "model"]) {
+    $("tab-" + t).hidden = t !== name;
+    $("t-" + t).setAttribute("aria-selected", String(t === name));
+  }
+  try { history.replaceState(null, "", name === "model" ? "#model" : location.pathname); } catch (e) { /* ignore */ }
+  if (name === "model") loadModel();
+}
+$("t-data").addEventListener("click", () => showTab("data"));
+$("t-model").addEventListener("click", () => showTab("model"));
+
+// ---- pace model ----------------------------------------------------------------------------------
+const M = { report: null, filter: "holdout", sort: "circuit", loading: false };
+const secs = (v) => (v == null ? "–" : `${v.toFixed(2)} s`);
+
+async function loadModel() {
+  if (M.report || M.loading) return;
+  M.loading = true;
+  $("model").innerHTML = `<div class="loading"><span class="spin"></span>Fitting the model and backtesting it on every race. The first time takes about half a minute.</div>`;
+  try {
+    for (;;) {
+      const r = await getJSON("/api/analysis/model");
+      if (r.state === "ready") { M.report = r.report; renderModel(); break; }
+      if (r.state === "error") { $("model").innerHTML = `<div class="card empty"><b>The model could not be fitted</b>${esc(r.message)}</div>`; break; }
+      await new Promise((res) => setTimeout(res, 2000));
+    }
+  } catch (e) { $("model").innerHTML = `<div class="card empty"><b>Could not reach the server</b>${esc(e.message)}</div>`; }
+  M.loading = false;
+}
+
+function renderModel() {
+  const r = M.report, b = r.backtest, h = b.holdout, g = r.gate;
+  const hold = h.races ? h : b.validation, label = h.races ? `${r.holdout_from} holdout, ${h.races} races` : `${b.validation.races} races`;
+  const verdict = g.passed === null ? `<span class="chip warn">No holdout yet</span>`
+    : g.passed ? `<span class="chip ok">Passes the backtest</span>` : `<span class="chip bad">Not yet accurate enough</span>`;
+  const cards = [
+    [secs(hold.baseline), "Same as last year", "the number to beat", false],
+    [secs(hold.model), "Model, before the race", "history only", false],
+    [secs(hold.cal), `Model, after ${r.calib_laps} laps`, "how live use will look", true],
+    [secs(hold.oracle), "Shape only", "best case: true race level", false],
+  ];
+  const settings = r.params;
+  $("model").innerHTML = `
+    <h2>Does it work?</h2>
+    <div class="card verdict">${verdict}<div><b>${g.passed ? "Once recalibrated, lap times are predicted to within " + hold.cal.toFixed(2) + " s" : "The calibrated model is not accurate enough yet"}</b>
+      <p>${esc(g.reason)}. Every race is predicted using only the races before it; ${esc(String(r.holdout_from))} was never used to choose the settings.</p></div></div>
+    <div class="spacer"></div>
+    <div class="stats">${cards.map(([v, t, s, best]) => `<div class="stat ${best ? "best" : ""}"><b>${v}</b><span>${t}</span><small>${s}</small></div>`).join("")}</div>
+    <p class="note">Average error per lap, ${esc(label)}. Lower is better. "Shape only" shows how much of the error is the race's overall pace level rather than tyres, fuel and drivers.</p>
+
+    <h2>Race by race</h2>
+    <div class="filters"><label class="f">Show <select id="mfilter">
+      <option value="holdout">${r.holdout_from} (untouched test)</option><option value="validation">Before ${r.holdout_from}</option><option value="all">All races</option></select></label></div>
+    <div class="card xscroll" id="mraces"></div>
+
+    <h2>Tyre degradation</h2>
+    <div class="filters"><label class="f">Sort by <select id="msort">
+      <option value="circuit">Circuit (A–Z)</option><option value="MEDIUM">Medium, most degradation first</option>
+      <option value="HARD">Hard, most degradation first</option><option value="SOFT">Soft, most degradation first</option></select></label></div>
+    <div class="card xscroll" id="mdeg"></div>
+    <p class="note">Seconds lost per lap of tyre age (laps 5 to 15), at the circuit's usual track temperature. ${esc(r.caveats[0])}</p>
+    <p class="note">Burning fuel and the track rubbering in make a car about <b>${Math.abs(r.fuel_seconds_per_race).toFixed(1)} s</b> faster over a race distance, in line with the roughly 3 s expected from fuel alone.</p>
+
+    <h2>Driver pace</h2>
+    <div class="card xscroll" id="mdrv"></div>
+    <p class="note">Each driver's effect on lap time against the field average, after allowing for tyres, fuel and circuit. It combines driver and car, and leans on recent races.</p>
+
+    <h2>Read with care</h2>
+    <div class="card"><ul class="notes" style="margin:0">${r.caveats.slice(1).map((c) => `<li>${esc(c)}</li>`).join("")}</ul>
+      <details><summary>Model settings chosen by testing</summary><ul>
+        <li>Races count half as much every ${settings.half_life} days.</li>
+        <li>Driver effects are pulled towards zero with strength ${settings.lam_driver}; circuit differences with strength ${settings.lam_circuit}.</li>
+        <li>Fitted on ${num(r.data.races)} dry races and ${num(r.data.laps)} representative laps, built ${esc(r.built_at.slice(0, 10))}.</li></ul></details></div>`;
+  $("mfilter").value = M.filter; $("msort").value = M.sort;
+  $("mfilter").addEventListener("change", () => { M.filter = $("mfilter").value; renderRaceTable(); });
+  $("msort").addEventListener("change", () => { M.sort = $("msort").value; renderDegTable(); });
+  renderRaceTable(); renderDegTable(); renderDriverTable();
+}
+
+function renderRaceTable() {
+  const r = M.report, all = r.backtest.races;
+  const rows = all.filter((x) => M.filter === "all" || (M.filter === "holdout" ? x.year >= r.holdout_from : x.year < r.holdout_from));
+  if (!rows.length) { $("mraces").innerHTML = `<div class="empty">No races in this group yet.</div>`; return; }
+  $("mraces").innerHTML = `<table><thead><tr><th>Race</th><th class="n sm-hide">Laps tested</th><th class="n sm-hide">Same as last year</th><th class="n">Before the race</th>
+    <th class="n">After ${r.calib_laps} laps</th><th class="n sm-hide">Shape only</th><th class="n sm-hide" title="How well the model's driver ranking matched the race (1 = perfect)">Driver ranking</th></tr></thead><tbody>` +
+    rows.map((x) => `<tr><td>${x.year} ${esc(x.name || x.circuit)}</td><td class="n dim sm-hide">${x.n_laps}</td><td class="n dim sm-hide">${secs(x.baseline)}</td>
+      <td class="n">${secs(x.model)}</td><td class="n ${x.cal < x.baseline ? "good" : ""}">${secs(x.cal)}</td><td class="n dim sm-hide">${secs(x.oracle)}</td>
+      <td class="n dim sm-hide">${x.rank_corr == null ? "–" : x.rank_corr.toFixed(2)}</td></tr>`).join("") + `</tbody></table>`;
+}
+
+function renderDegTable() {
+  const rows = M.report.degradation, first = rows[0];
+  let rest = rows.slice(1);
+  const key = (x) => (x.compounds[M.sort] ? x.compounds[M.sort].deg : -1);
+  rest = M.sort === "circuit" ? rest.slice().sort((a, b) => a.circuit.localeCompare(b.circuit)) : rest.slice().sort((a, b) => key(b) - key(a));
+  const cell = (x, c) => {
+    const v = x.compounds[c];
+    return v ? `<td class="n cellbar" title="${v.laps} laps"><i style="width:${Math.min(100, (v.deg / 0.12) * 100)}%"></i>${v.deg.toFixed(3)}</td>` : `<td class="n dim" title="Not enough laps on this tyre here">–</td>`;
+  };
+  const line = (x, cls) => `<tr class="${cls}"><td>${esc(x.circuit)}</td><td class="muted sm-hide">${x.last_year ?? ""}</td><td class="n dim sm-hide">${Math.round(x.track_temp)}°C</td>
+    ${cell(x, "SOFT")}${cell(x, "MEDIUM")}${cell(x, "HARD")}</tr>`;
+  $("mdeg").innerHTML = `<table><thead><tr><th>Circuit</th><th class="sm-hide">Last race</th><th class="n sm-hide">Track</th><th class="n">Soft</th><th class="n">Medium</th><th class="n">Hard</th></tr></thead><tbody>` +
+    line(first, "first") + rest.map((x) => line(x, "")).join("") + `</tbody></table>`;
+}
+
+function renderDriverTable() {
+  const ds = M.report.drivers;
+  if (!ds.length) { $("mdrv").innerHTML = `<div class="empty">No recent drivers.</div>`; return; }
+  const lo = ds[0].effect_pct, hi = ds.at(-1).effect_pct;
+  $("mdrv").innerHTML = `<table><thead><tr><th class="n">#</th><th>Driver</th><th class="sm-hide">Team</th><th class="n">Against field</th><th>Faster ← → slower</th><th class="n sm-hide">Laps</th></tr></thead><tbody>` +
+    ds.map((d, i) => `<tr><td class="n muted">${i + 1}</td><td><b>${esc(d.driver)}</b> <span class="muted sm-hide">${esc(d.name || "")}</span></td><td class="muted sm-hide">${esc(d.team || "")}</td>
+      <td class="n">${d.effect_pct > 0 ? "+" : ""}${d.effect_pct.toFixed(2)}%</td>
+      <td><div class="dv"><i style="width:${6 + (94 * (d.effect_pct - lo)) / Math.max(1e-9, hi - lo)}%"></i></div></td><td class="n dim sm-hide">${num(d.laps)}</td></tr>`).join("") + `</tbody></table>`;
+}
+
+if (location.hash === "#model") showTab("model");
