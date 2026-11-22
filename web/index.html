@@ -39,6 +39,8 @@
   body.fx-on #main { background: radial-gradient(ellipse at 50% 40%, #151a2b 0%, #0b0d14 75%); }
   #fxbtn { all: unset; cursor: pointer; padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px;
     color: var(--muted); } #fxbtn.on { color: #c77dff; box-shadow: 0 0 8px #c77dff55; }
+  #analysisbtn { padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px; color: var(--muted);
+    text-decoration: none; } #analysisbtn:hover { color: var(--text); }
   #status { position: absolute; top: 10px; right: 12px; display: flex; gap: 8px; align-items: center; }
   .pill { padding: 3px 8px; border-radius: 10px; background: var(--panel); font-size: 12px; }
   .pill.sc { background: var(--sc); color: #000; font-weight: 700; }
@@ -139,6 +141,7 @@
     <div id="status">
       <span class="pill" id="lap"></span>
       <span class="pill" id="flag"></span>
+      <a id="analysisbtn" href="/analysis" title="Lap dataset and analysis">Analysis</a>
       <button id="fxbtn" title="Background effects (B)">✦ FX</button>
       <span class="pill" id="conn">●</span>
     </div>

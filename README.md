@@ -49,7 +49,7 @@ In the page:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt      # adds pytest + matplotlib
-pytest                                   # 21 tests
+pytest                                   # 35 tests
 
 python -m tracker live                                   # same as run.py live
 python -m tracker serve                                  # same as run.py replay (race picker in the browser)
@@ -57,7 +57,21 @@ python -m tracker replay --file replays/sao-paulo-2026-race.jsonl.gz --speed 10 
 python -m tracker replay --year 2025 --event "São Paulo Grand Prix" --session Race   # rebuilt from OpenF1 (needs internet, not during a live session)
 python -m tracker validate --year 2025 --event "São Paulo Grand Prix" --session Race # error vs real GPS, writes a plot
 python -m tracker build-track --circuit Interlagos       # tracks/interlagos.json is committed
+python -m tracker analysis-ingest                        # lap dataset, 2023 onwards (resumable; a few minutes per season)
+python -m tracker analysis-status                        # what the dataset holds
+python -m tracker analysis-rebuild                       # re-tag laps after changing a threshold, no download
 ```
+
+## Lap dataset (analysis)
+
+The **Analysis** button (top right of the tracker, or `/analysis`) opens the lap dataset: every race lap from 2023
+onwards with its tyre, weather and traffic context, each lap tagged as *representative* of true pace or excluded
+with a reason (lap 1, in/out-lap, safety car, traffic, slow lap). It is the base for lap-time prediction and
+tyre-degradation work. "Update dataset" on that page (or `analysis-ingest`) downloads from OpenF1; it only fetches
+missing races and pauses cleanly if OpenF1 is locked during a live session. Data lives in
+`data/analysis/analysis.db` (git-ignored); the raw payloads are kept so `analysis-rebuild` can re-tag without
+downloading. Code: `tracker/analysis/` (never imports the server). Races that OpenF1 has no laps for (e.g. the
+cancelled 2023 Emilia Romagna GP) show as "No data".
 
 Live mode saves every raw feed message to `recordings/<date>.jsonl` (git-ignored); replay it with
 `python -m tracker replay --file recordings/<date>.jsonl`. `replays/` holds the bundled recording.

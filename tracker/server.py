@@ -228,6 +228,41 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
         asyncio.create_task(hub.load(spec))
         return web.json_response({"ok": True})
 
+    # ---- lap analysis dataset (see tracker/analysis) ----
+    async def analysis_page(_):
+        return web.FileResponse(WEB / "analysis.html")
+
+    async def analysis_coverage(_):
+        from .analysis import service
+        return web.json_response(await asyncio.get_running_loop().run_in_executor(None, service.coverage))
+
+    async def analysis_race(request):
+        from .analysis import service
+        try:
+            key = int(request.query.get("session_key", ""))
+        except ValueError:
+            return web.json_response({"error": "session_key required"}, status=400)
+        data = await asyncio.get_running_loop().run_in_executor(None, service.race, key)
+        return web.json_response(data) if data else web.json_response({"error": "unknown session"}, status=404)
+
+    async def analysis_status(_):
+        from .analysis import service
+        return web.json_response(service.JOB.snapshot())
+
+    async def analysis_ingest(request):
+        from .analysis import ingest, service
+        try:
+            body = await request.json()
+            years = [int(y) for y in body.get("years", [])]
+        except (ValueError, TypeError, AttributeError):
+            return web.json_response({"error": "bad request"}, status=400)
+        valid = ingest.available_years()
+        if not years or any(y not in valid for y in years):
+            return web.json_response({"error": f"years must be within {valid[0]}-{valid[-1]}"}, status=400)
+        if not service.JOB.start(sorted(set(years)), force=bool(body.get("force"))):
+            return web.json_response({"error": "an update is already running"}, status=409)
+        return web.json_response({"ok": True})
+
     async def ws_handler(request):
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
@@ -259,6 +294,11 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
     app.router.add_get("/api/calendar", calendar)
     app.router.add_post("/api/load", load)
     app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/analysis", analysis_page)
+    app.router.add_get("/api/analysis/coverage", analysis_coverage)
+    app.router.add_get("/api/analysis/race", analysis_race)
+    app.router.add_get("/api/analysis/status", analysis_status)
+    app.router.add_post("/api/analysis/ingest", analysis_ingest)
     app.router.add_static("/static", WEB)
     return app
 

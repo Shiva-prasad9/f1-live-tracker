@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lap dataset · F1 Live Tracker</title>
+<style>
+  :root {
+    --bg: #111317; --panel: #1a1d23; --panel2: #161920; --line: #2a2e38; --text: #e8e8ea; --muted: #9a9ea8;
+    --red: #e10600; --good: #3fb950; --warn: #f5c518; --bad: #ff6b6b;
+    --soft: #e5484d; --medium: #f5c518; --hard: #e8e8ea; --inter: #3fb950; --wet: #4c8dff; --unk: #8b8f98;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; padding: 0 16px 56px; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 22px 0 14px; flex-wrap: wrap; }
+  h1 { margin: 0; font-size: 22px; } .lead { margin: 2px 0 0; color: var(--muted); }
+  a.back { color: var(--muted); text-decoration: none; padding: 6px 12px; border-radius: 10px; background: var(--panel); }
+  a.back:hover { color: var(--text); }
+  h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 28px 0 10px; font-weight: 600; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .update { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  label.f { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+  select { background: var(--panel2); color: var(--text); border: 1px solid #343947; border-radius: 9px; padding: 7px 10px; font: inherit; min-width: 150px; }
+  select:focus-visible, button:focus-visible, input:focus-visible, tr:focus-visible { outline: 2px solid #7fb4ff; outline-offset: 2px; }
+  button.primary { background: var(--red); color: #fff; border: 0; border-radius: 9px; padding: 8px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+  button.primary:hover { background: #ff2a1f; } button.primary:disabled { opacity: .5; cursor: default; }
+  button.ghost { background: var(--panel2); color: var(--text); border: 1px solid #343947; border-radius: 9px; padding: 7px 14px; font: inherit; cursor: pointer; }
+  button.ghost:hover { background: #20242c; }
+  .progress { flex: 1 1 240px; min-width: 200px; }
+  .bar { height: 8px; background: var(--panel2); border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+  .bar i { display: block; height: 100%; background: var(--red); width: 0; transition: width .4s; }
+  .note { color: var(--muted); font-size: 12.5px; margin-top: 6px; min-height: 18px; }
+  .note.warn { color: var(--warn); } .note.err { color: var(--bad); } .note.ok { color: var(--good); }
+  .filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
+  .check { display: flex; align-items: center; gap: 8px; padding: 8px 0; color: var(--text); cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 7px 10px; border-bottom: 1px solid #22262e; white-space: nowrap; }
+  th.n, td.n { text-align: right; }
+  tbody tr.pick { cursor: pointer; } tbody tr.pick:hover, tbody tr.sel { background: #20242c; }
+  tbody tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+  .scroll { overflow: auto; max-height: 460px; border-radius: 10px; }
+  .scroll th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+  .xscroll { overflow-x: auto; }
+  .chip { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; background: #262a33; color: var(--muted); }
+  .chip.ok { background: #3fb95022; color: var(--good); } .chip.warn { background: #f5c51826; color: var(--warn); }
+  .chip.bad { background: #ff6b6b22; color: var(--bad); } .chip.wet { background: #4c8dff26; color: #7fb4ff; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+  .muted { color: var(--muted); }
+  .empty { padding: 28px 12px; text-align: center; color: var(--muted); }
+  .empty b { display: block; color: var(--text); font-size: 16px; margin-bottom: 6px; }
+  .raceline { display: flex; gap: 14px; flex-wrap: wrap; align-items: baseline; margin: 0 0 10px; }
+  .raceline b { font-size: 17px; } .raceline span { color: var(--muted); }
+  svg.chart { width: 100%; height: auto; display: block; }
+  svg.chart text { fill: var(--muted); font-size: var(--fs, 11.5px); }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+  .legend .hollow { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); margin-right: 6px; vertical-align: -1px; }
+  details { margin-top: 10px; color: var(--muted); font-size: 13px; } details summary { cursor: pointer; color: var(--text); }
+  details ul { margin: 8px 0 0; padding-left: 20px; } details li { margin: 3px 0; }
+  .more { text-align: center; padding: 12px 0 2px; }
+  @media (max-width: 640px) { h1 { font-size: 19px; } .stat b { font-size: 20px; } select { min-width: 130px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Lap dataset</h1>
+      <p class="lead">Every race lap since 2023, tagged as representative of true pace or not. This is the base for lap-time prediction.</p>
+    </div>
+    <a class="back" href="/">← Live tracker</a>
+  </header>
+
+  <h2>Dataset</h2>
+  <div class="stats" id="stats"></div>
+  <div class="card" style="margin-top:10px">
+    <div class="update">
+      <label class="f">Seasons to download
+        <select id="seasons"></select>
+      </label>
+      <button class="primary" id="update">Update dataset</button>
+      <div class="progress" id="progress" hidden>
+        <div class="bar" aria-hidden="true"><i id="barfill"></i></div>
+      </div>
+    </div>
+    <div class="note" id="jobnote" role="status" aria-live="polite">Downloads only races that are missing; it is safe to stop and run again.</div>
+    <details>
+      <summary>What does "representative" mean?</summary>
+      <ul>
+        <li>A lap is kept for pace modelling only if it is none of the following. Excluded laps stay in the table with the reason shown.</li>
+        <li><b>Lap 1</b>, <b>in-laps</b> and <b>out-laps</b> (pit stops change the lap time).</li>
+        <li><b>Safety car, VSC or red flag</b> periods.</li>
+        <li><b>Traffic</b>: median gap to the car ahead under 1.5 s (dirty air slows the car).</li>
+        <li><b>Slow laps</b>: more than 7% slower than the race median (spins, damage, off-track).</li>
+      </ul>
+    </details>
+  </div>
+
+  <h2>Races</h2>
+  <div class="filters">
+    <label class="f">Season <select id="season"></select></label>
+  </div>
+  <div class="card xscroll" id="races"></div>
+
+  <h2>Race laps</h2>
+  <div class="filters">
+    <label class="f">Race <select id="race"></select></label>
+    <label class="f">Driver <select id="driver"></select></label>
+    <label class="check"><input type="checkbox" id="onlyclean"> Representative laps only</label>
+  </div>
+  <div class="card" id="detail"></div>
+</div>
+<script src="/static/analysis.js"></script>
+</body>
+</html>
