@@ -286,6 +286,64 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
         data = await asyncio.get_running_loop().run_in_executor(None, service.race_predictions, key)
         return web.json_response(data) if data else web.json_response({"error": "unknown session"}, status=404)
 
+    async def run_blocking(fn, *a):
+        return await asyncio.get_running_loop().run_in_executor(None, fn, *a)
+
+    async def forecast_next(_):
+        from .analysis import forecast
+        from .analysis.store import Store
+        st = Store()
+        up = await run_blocking(forecast.upcoming_race)
+        cs = forecast.circuits(st)
+        from .analysis import review
+        e = review.recent_errors(st)
+        return web.json_response({"upcoming": up, "circuits": cs, "error": e["pre"], "learned_error": e["adaptive"]})
+
+    async def forecast_get(request):
+        from .analysis import forecast
+        try:
+            key = int(request.query.get("circuit_key", ""))
+            pit = int(request.query["pit"]) if request.query.get("pit") else None
+        except ValueError:
+            return web.json_response({"error": "circuit_key (and pit) must be numbers"}, status=400)
+        try:
+            data = await run_blocking(lambda: forecast.forecast(key, request.query.get("first", "MEDIUM"),
+                                                                 request.query.get("second", "HARD"), pit))
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response(data)
+
+    async def review_accuracy(_):
+        from .analysis import review
+        from .analysis.store import Store
+        return web.json_response(await run_blocking(review.accuracy, Store()))
+
+    async def review_race(request):
+        from .analysis import review
+        from .analysis.store import Store
+        try:
+            key = int(request.query.get("session_key", ""))
+        except ValueError:
+            return web.json_response({"error": "session_key required"}, status=400)
+        data = await run_blocking(review.race_review, Store(), key)
+        return web.json_response(data) if data else web.json_response({"error": "no predictions logged for this race"}, status=404)
+
+    async def review_tune(request):
+        from .analysis import service
+        if request.method == "POST":
+            if not service.TUNE.start():
+                return web.json_response({"error": "already running"}, status=409)
+        return web.json_response(service.TUNE.snapshot())
+
+    async def analysis_auto(request):
+        from .analysis import service
+        if request.method == "POST":
+            try:
+                service.AUTO.set_enabled(bool((await request.json()).get("enabled")))
+            except (ValueError, AttributeError):
+                return web.json_response({"error": "bad request"}, status=400)
+        return web.json_response(service.AUTO.status())
+
     async def pace_history(request):
         eng = engine_ref.get("engine")
         pace = getattr(eng, "pace", None)
@@ -345,6 +403,12 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
     app.router.add_get("/api/analysis/model/race", analysis_model_race)
     app.router.add_get("/api/analysis/race/predictions", analysis_race_predictions)
     app.router.add_get("/api/pace/history", pace_history)
+    app.router.add_get("/api/forecast/next", forecast_next)
+    app.router.add_get("/api/forecast", forecast_get)
+    app.router.add_get("/api/review/accuracy", review_accuracy)
+    app.router.add_get("/api/review/race", review_race)
+    app.router.add_route("*", "/api/review/tune", review_tune)
+    app.router.add_route("*", "/api/analysis/auto", analysis_auto)
     app.router.add_post("/api/analysis/ingest", analysis_ingest)
     app.router.add_static("/static", WEB)
     return app
@@ -353,6 +417,11 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
 async def serve(engine_ref: dict, bc: Broadcaster, port: int, hub: ReplayHub | None = None) -> web.AppRunner:
     runner = web.AppRunner(make_app(engine_ref, bc, hub))
     await runner.setup()
+    try:                                  # keep the lap dataset and accuracy log up to date while the server runs
+        from .analysis import service
+        service.AUTO.start()
+    except Exception as e:  # noqa: BLE001  (the tracker works without it)
+        log.info("automatic update not started: %s", e)
     await web.TCPSite(runner, "0.0.0.0", port).start()
     log.info("open http://localhost:%d", port)
     return runner

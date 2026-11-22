@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
+import time
 
 from . import backtest, ingest
 from .store import ROOT, Store
+
+
+log = logging.getLogger(__name__)
 
 
 def issues(s: dict) -> list[str]:
@@ -83,8 +88,17 @@ class IngestJob:
             self._update(state="error", message=str(e), current="")
             return
         state = "locked" if r["locked"] else ("error" if r["error"] and not r["ok"] else "done")
-        self._update(state=state, message=r["message"], current="",
-                     ok=r["ok"], empty=r["empty"], error=r["error"], skipped=r["skipped"])
+        message = r["message"]
+        if r["ok"] or force:                                   # new races: add them to the accuracy log
+            self._update(current="Updating the accuracy log…")
+            try:
+                from . import review
+                n = review.refresh_log(self._store or Store(), r.get("stored_keys"))
+                if n:
+                    message = (message + " " if message else "") + f"{n} race{'s' if n != 1 else ''} added to the accuracy log."
+            except Exception as e:  # noqa: BLE001  (the dataset itself is fine)
+                log.warning("accuracy log not updated: %s", e)
+        self._update(state=state, message=message, current="", ok=r["ok"], empty=r["empty"], error=r["error"], skipped=r["skipped"])
 
 
 JOB = IngestJob()
@@ -96,7 +110,8 @@ MODEL_CACHE = ROOT / "data" / "analysis" / "model_report.json"
 
 def fingerprint(store: Store) -> str:
     ok = [s for s in store.sessions() if s["status"] == "ok"]
-    return f"{len(ok)}|{max((s['ingested_at'] or '' for s in ok), default='')}|{sum(s['n_clean'] or 0 for s in ok)}"
+    from .model import MODEL_VERSION
+    return f"v{MODEL_VERSION}|{len(ok)}|{max((s['ingested_at'] or '' for s in ok), default='')}|{sum(s['n_clean'] or 0 for s in ok)}"
 
 
 class ModelJob:
@@ -205,3 +220,95 @@ def race_predictions(session_key: int, store: Store | None = None) -> dict | Non
                        l["track_temp"] if l["track_temp"] is not None else TEMP_REF)
         preds.append([l["driver"], l["lap"], round(math.exp(level + eff), 3)])
     return {"available": True, "calib_laps": cutoff, "preds": preds}
+
+
+class TuneJob:
+    """Re-tune the in-race learning on the accuracy history (about two minutes), then rebuild the log with it."""
+
+    def __init__(self, store: Store | None = None):
+        self._store = store
+        self._lock = threading.Lock()
+        self._s = {"state": "idle", "message": "", "result": None}
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return dict(self._s)
+
+    def start(self) -> bool:
+        with self._lock:
+            if self._s["state"] == "running":
+                return False
+            self._s.update(state="running", message="Trying settings on past races…", result=None)
+        threading.Thread(target=self._run, daemon=True).start()
+        return True
+
+    def _set(self, **kw) -> None:
+        with self._lock:
+            self._s.update(kw)
+
+    def _run(self) -> None:
+        from . import review
+        from .online import save_adapt
+        store = self._store or Store()
+        try:
+            best, info = review.tune(store, progress=lambda m: self._set(message=m))
+            save_adapt(best, info)
+            self._set(message="Rebuilding the accuracy log with the new settings…")
+            review.build_log(store, best)
+            self._set(state="done", message="Done.", result={"adapt": best.as_dict(), **info})
+        except Exception as e:  # noqa: BLE001  (shown on the page)
+            self._set(state="error", message=str(e))
+
+
+class AutoUpdater:
+    """Checks for newly finished races every few hours while the server runs, and brings the dataset and the accuracy
+    log up to date. Can be switched off from the page. OpenF1 refuses requests during a real session; the update then
+    simply stops and tries again at the next check."""
+
+    def __init__(self, job: "IngestJob", store: Store | None = None, interval: float = 6 * 3600.0, first_delay: float = 30.0):
+        self.job, self._store, self.interval, self.first_delay = job, store, interval, first_delay
+        self.last_run: float | None = None
+        self._thread: threading.Thread | None = None
+
+    def _meta(self) -> Store:
+        return self._store or Store()
+
+    def enabled(self) -> bool:
+        return (self._meta().get_meta("auto_update") or "1") == "1"
+
+    def set_enabled(self, on: bool) -> None:
+        self._meta().set_meta("auto_update", "1" if on else "0")
+
+    def due(self, now: float | None = None) -> bool:
+        now = now or time.time()
+        return self.enabled() and (self.last_run is None or now - self.last_run >= self.interval)
+
+    def run_once(self, now: float | None = None) -> bool:
+        if not self.due(now):
+            return False
+        self.last_run = now or time.time()
+        return self.job.start(ingest.available_years())
+
+    def start(self) -> None:
+        if self._thread is not None:
+            return
+
+        def loop():
+            time.sleep(self.first_delay)
+            while True:
+                try:
+                    self.run_once()
+                except Exception as e:  # noqa: BLE001  (never let the checker die)
+                    log.warning("automatic update failed: %s", e)
+                time.sleep(60)
+
+        self._thread = threading.Thread(target=loop, daemon=True, name="auto-update")
+        self._thread.start()
+
+    def status(self) -> dict:
+        nxt = None if self.last_run is None else self.last_run + self.interval
+        return {"enabled": self.enabled(), "last_run": self.last_run, "next_run": nxt, "interval_h": self.interval / 3600.0}
+
+
+TUNE = TuneJob()
+AUTO = AutoUpdater(JOB)

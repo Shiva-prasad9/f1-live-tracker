@@ -70,6 +70,8 @@ class Frame:
     drv: np.ndarray              # driver index per row
     comp: np.ndarray             # compound index per row (0 soft, 1 medium, 2 hard)
     temp: np.ndarray             # track temperature per row (missing values filled with the race mean)
+    gram_w: np.ndarray           # (R, Q, Q) Gram of the non-driver columns demeaned within each driver and race
+    xty_w: np.ndarray            # (R, Q)
     gram: np.ndarray             # (R, P, P) within-race Gram of the demeaned design
     xty: np.ndarray              # (R, P)
     xbar: np.ndarray             # (R, P)
@@ -124,13 +126,24 @@ class Frame:
         y = np.log(t)
         P, R = X.shape[1], len(meta)
         gram, xty, xbar, ybar = np.zeros((R, P, P)), np.zeros((R, P)), np.zeros((R, P)), np.zeros(R)
+        Q = N_GLOBAL + N_CIRC * len(circuits)                      # columns before the driver block
+        gram_w, xty_w = np.zeros((R, Q, Q)), np.zeros((R, Q))
+        drv_all = np.concatenate([p[3] for p in parts])
         for i, (a, b) in enumerate(sl):
             xm, ym = X[a:b].mean(0), y[a:b].mean()
             xd = X[a:b] - xm
             gram[i], xty[i], xbar[i], ybar[i] = xd.T @ xd, xd.T @ (y[a:b] - ym), xm, ym
+            # the same, but removing each driver's own level in this race: what is left is how lap time moves with
+            # tyre, age and fuel, free of "this driver is having a good or a bad day" (which tyre choice correlates with)
+            xq, yy, dr = X[a:b, :Q].copy(), y[a:b].copy(), drv_all[a:b]
+            for d in np.unique(dr):
+                k = dr == d
+                xq[k] -= xq[k].mean(0)
+                yy[k] -= yy[k].mean()
+            gram_w[i], xty_w[i] = xq.T @ xq, xq.T @ yy
         return cls(meta, circuits, drivers, sl, X, y, t, np.concatenate([p[2] for p in parts]),
                    np.concatenate([p[3] for p in parts]), np.concatenate([p[4] for p in parts]),
-                   np.concatenate([p[5] for p in parts]), gram, xty, xbar, ybar, names or {})
+                   np.concatenate([p[5] for p in parts]), gram_w, xty_w, gram, xty, xbar, ybar, names or {})
 
 
 def load_frame(store: Store | None = None) -> Frame:

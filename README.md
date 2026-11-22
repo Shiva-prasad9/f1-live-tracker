@@ -49,7 +49,7 @@ In the page:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt      # adds pytest + matplotlib
-pytest                                   # 87 tests
+pytest                                   # 111 tests
 
 python -m tracker live                                   # same as run.py live
 python -m tracker serve                                  # same as run.py replay (race picker in the browser)
@@ -61,11 +61,42 @@ python -m tracker analysis-ingest                        # lap dataset, 2023 onw
 python -m tracker analysis-status                        # what the dataset holds
 python -m tracker analysis-rebuild                       # re-tag laps after changing a threshold, no download
 python -m tracker analysis-model                         # fit the pace model, backtest it, print the verdict
+python -m tracker analysis-update                        # download new races and add them to the accuracy log (the page does this every 6 h)
+python -m tracker analysis-tune                          # re-tune the in-race learning on past races, rebuild the accuracy log
 ```
+
+## Lap time forecast
+
+Open **Analysis** (top right of the tracker, or `/analysis`). It is built around one idea: predict every driver's lap
+time from earlier seasons, learn from the race as it happens, then check how close we were.
+
+- **Next race**: the forecast for the next race on the calendar (found from OpenF1, or pick any circuit), from the
+  previous seasons at that circuit. Choose a one-stop tyre plan (first tyre, second tyre, stop lap) and see each
+  driver's predicted lap time for every lap, plus a table ranking the drivers and giving a typical lap on each tyre.
+  Before the race this is about 1.4 s per lap off on average, because cars change from year to year.
+- **During the race** (the tracker's timing tower): after every lap the model updates two things for that driver, how
+  much quicker or slower than expected they are today and how fast their tyres wear, and predicts the next lap with
+  that (lap 5 predicts lap 6). Each lap's prediction is made *before* the lap, so the error is a real forecasting
+  error. The tower shows predicted against actual (Δ), and the chart of the pinned car marks its predicted next lap.
+- **Race review**: pick any past race and driver: actual lap times against the prediction made one lap ahead, the
+  before-race forecast, and the error per driver and tyre. These come from replaying every stored race lap by lap
+  through the same predictor the live page uses.
+- **Accuracy**: how the error has moved race by race and season by season, error by tyre, the learning settings (they
+  can be re-tuned on past races, never on the latest season) and the automatic update.
+- **Learning from new data**: while the server runs it checks every 6 hours for newly finished races, downloads them
+  and adds them to the accuracy log (it pauses by itself during a live session; switch it off on the Accuracy tab).
+  Recent races count more in the model, and the model is refitted whenever new races arrive.
+
+Measured on 69 replayed races, one lap ahead, on representative laps: **0.34 to 0.37 s** on 2024 and 2025, and
+**0.49 s on 2026, which was never used to choose the settings**, against 0.79 s for the same model without the
+in-race learning and about 1.4 s for the history-only forecast. Tyre-to-tyre differences are small (within about
+0.15 s) and uncertain by roughly 0.1 s, so the per-tyre table is a guide, not a ranking.
+
+The **Data** and **Model** tabs hold the supporting detail: the dataset below, and the backtest of the underlying model.
 
 ## Lap dataset (analysis)
 
-The **Analysis** button (top right of the tracker, or `/analysis`) opens the lap dataset: every race lap from 2023
+The **Data** tab of that page shows the lap dataset: every race lap from 2023
 onwards with its tyre, weather and traffic context, each lap tagged as *representative* of true pace or excluded
 with a reason (lap 1, in/out-lap, safety car, traffic, slow lap). It is the base for lap-time prediction and
 tyre-degradation work. "Update dataset" on that page (or `analysis-ingest`) downloads from OpenF1; it only fetches
@@ -85,7 +116,7 @@ The **Pace model** tab fits a regression on the representative dry laps (log lap
 tyre compound and degradation + driver), then backtests it: every race is predicted using only the races before
 it, with settings tuned on pre-2026 races so that 2026 is an untouched test. It reports the error against
 "same as last year", and whether the model passes the gate (calibrated error under 1 s, beating the baseline in
-70% of races). Result with the 2023-2026 data: about 0.95 s per lap on the 2026 holdout after recalibrating on the
+70% of races). Result with the 2023-2026 data: about 0.92 s per lap on the 2026 holdout after recalibrating on the
 first 5 laps, against 2.6 s for the baseline, but about 1.4 s before the race, so it is meant for live use with
 calibration rather than as a stand-alone forecast. The tab also shows tyre degradation per circuit (compare
 circuits, not compounds: compound choice is strategic, so compound differences are unreliable) and a driver pace

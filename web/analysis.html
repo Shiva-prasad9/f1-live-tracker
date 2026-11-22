@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lap dataset · F1 Live Tracker</title>
+<title>Lap time forecast · F1 Live Tracker</title>
 <style>
   :root {
     --bg: #111317; --panel: #1a1d23; --panel2: #161920; --line: #2a2e38; --text: #e8e8ea; --muted: #9a9ea8;
@@ -73,6 +73,27 @@
   svg.pv { width: 100%; height: auto; display: block; } svg.pv text { fill: var(--muted); font-size: 11px; }
   svg.pv .ttl { font-size: 11.5px; }
   @media (max-width: 860px) { .pvgrid { grid-template-columns: minmax(0, 1fr); } }
+  .tabs { flex-wrap: wrap; } .tabsep { flex: 1; min-width: 12px; }
+  .tabs button.minor { font-weight: 500; font-size: 13px; }
+  .hero { background: linear-gradient(135deg, #1d212b, #171a21); padding: 18px 20px; }
+  .hero .eyebrow { color: var(--red); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .hero h2 { margin: 4px 0 2px; font-size: 24px; text-transform: none; letter-spacing: 0; color: var(--text); }
+  .hero .sub { color: var(--muted); } .hero .hnote { margin-top: 10px; color: #c3c7d0; font-size: 13px; max-width: 760px; }
+  .controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin: 14px 0 12px; }
+  input[type=number] { background: var(--panel2); color: var(--text); border: 1px solid #343947; border-radius: 9px; padding: 7px 10px; font: inherit; width: 84px; }
+  .cardtitle { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+  .cardtitle b { font-size: 15px; } .cardtitle span { color: var(--muted); font-size: 12.5px; }
+  .toggles { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; margin: 6px 0 2px; }
+  .toggles label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 12px 0; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .kpi b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; } .kpi span { color: var(--muted); font-size: 12.5px; } .kpi small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+  .kpi.hot b { color: var(--good); }
+  tr.pickd { cursor: pointer; } tr.pickd:hover, tr.seld { background: #20242c; } tr.seld td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+  .tdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .bar2 { display: inline-block; height: 6px; border-radius: 3px; background: #7fb4ff; vertical-align: 1px; }
+  .stack { display: grid; gap: 12px; } .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  @media (max-width: 860px) { .two { grid-template-columns: minmax(0, 1fr); } .hero h2 { font-size: 20px; } }
   .verdict { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
   .verdict b { font-size: 17px; display: block; margin-bottom: 2px; } .verdict p { margin: 0; color: var(--muted); }
   .verdict .chip { font-size: 13px; padding: 3px 12px; }
@@ -87,7 +108,7 @@
   .spin { display: inline-block; width: 16px; height: 16px; border: 2px solid #444a5a; border-top-color: var(--red); border-radius: 50%;
     animation: sp .8s linear infinite; vertical-align: -3px; margin-right: 10px; } @keyframes sp { to { transform: rotate(360deg); } }
   .dv { position: relative; height: 8px; min-width: 120px; background: var(--panel2); border-radius: 5px; } .dv i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: #4c8dff; }
-  @media (max-width: 860px) { .sm-hide { display: none; } th .info { margin-left: 3px; } #races td, #races th { padding-left: 6px; padding-right: 6px; } #races td:nth-child(2), #races th:nth-child(2) { white-space: normal; } #detail td, #detail th { padding-left: 6px; padding-right: 6px; } #detail .chip { font-size: 11px; padding: 1px 6px; } #model td, #model th { padding-left: 6px; padding-right: 6px; } .cellbar { min-width: 0; } .dv { min-width: 56px; } .cellbar i { right: 6px; } #model td:first-child, #model th:first-child { white-space: normal; } }
+  @media (max-width: 860px) { .sm-hide { display: none; } th .info { margin-left: 3px; } #races td, #races th { padding-left: 6px; padding-right: 6px; } #races td:nth-child(2), #races th:nth-child(2) { white-space: normal; } #detail td, #detail th { padding-left: 6px; padding-right: 6px; } #detail .chip { font-size: 11px; padding: 1px 6px; } #model td, #model th, #next td, #next th, #review td, #review th, #acc td, #acc th { padding-left: 6px; padding-right: 6px; } .cellbar { min-width: 0; } .dv { min-width: 56px; } .cellbar i { right: 6px; } #model td:first-child, #model th:first-child { white-space: normal; } }
   @media (max-width: 520px) { #model td, #model th, #races td, #races th { padding-left: 4px; padding-right: 4px; } }
   @media (max-width: 640px) { h1 { font-size: 19px; } .stat b { font-size: 20px; } select { min-width: 130px; } }
 </style>
@@ -96,18 +117,26 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>Lap dataset</h1>
-      <p class="lead">Every race lap since 2023, tagged as representative of true pace or not. This is the base for lap-time prediction.</p>
+      <h1>Lap time forecast</h1>
+      <p class="lead">Predict every driver's lap time from earlier seasons, learn from the race as it happens, then check how close we were.</p>
     </div>
     <a class="back" href="/">← Live tracker</a>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Sections">
-    <button role="tab" id="t-data" aria-selected="true" aria-controls="tab-data">Dataset</button>
-    <button role="tab" id="t-model" aria-selected="false" aria-controls="tab-model">Pace model</button>
+    <button role="tab" id="t-next" aria-selected="true" aria-controls="tab-next">Next race</button>
+    <button role="tab" id="t-review" aria-selected="false" aria-controls="tab-review">Race review</button>
+    <button role="tab" id="t-acc" aria-selected="false" aria-controls="tab-acc">Accuracy</button>
+    <span class="tabsep" aria-hidden="true"></span>
+    <button role="tab" id="t-data" class="minor" aria-selected="false" aria-controls="tab-data">Data</button>
+    <button role="tab" id="t-model" class="minor" aria-selected="false" aria-controls="tab-model">Model</button>
   </nav>
 
-  <div id="tab-data" role="tabpanel" aria-labelledby="t-data">
+  <div id="tab-next" role="tabpanel" aria-labelledby="t-next"><div id="next"></div></div>
+  <div id="tab-review" role="tabpanel" aria-labelledby="t-review" hidden><div id="review"></div></div>
+  <div id="tab-acc" role="tabpanel" aria-labelledby="t-acc" hidden><div id="acc"></div></div>
+
+  <div id="tab-data" role="tabpanel" aria-labelledby="t-data" hidden>
   <h2>Dataset</h2>
   <div class="stats" id="stats"></div>
   <div class="card" style="margin-top:10px">
@@ -144,5 +173,6 @@
 </div>
 <script src="/static/tips.js"></script>
 <script src="/static/analysis.js"></script>
+<script src="/static/forecast.js"></script>
 </body>
 </html>

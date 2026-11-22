@@ -20,6 +20,7 @@ from ..state import SessionState, parse_gap, parse_laptime
 from .features import COMPOUNDS, TEMP_REF
 from .laptable import NEUTRAL_TAIL, SLOW_FACTOR, TRAFFIC_GAP, parse_date
 from .model import PaceModel, Params
+from .online import Adapt, DriverFilter, load_adapt
 
 log = logging.getLogger(__name__)
 
@@ -37,8 +38,11 @@ REASONS = {"lap1": "Lap 1", "pit": "Pit lap", "neutralised": "Safety car / flag"
 
 
 class LivePredictor:
-    def __init__(self, model: PaceModel, circuit_key: int | None, year: int, default_total: int | None = None):
+    def __init__(self, model: PaceModel, circuit_key: int | None, year: int, default_total: int | None = None,
+                 adapt: Adapt | None = None):
         self.model, self.circuit_key, self.default_total = model, circuit_key, default_total
+        self.adapt = adapt if adapt is not None else Adapt()
+        self.filters: dict[str, DriverFilter] = {}             # what has been learned about each driver this race
         self.base = model.base_log(circuit_key, year) if circuit_key is not None else None
         self.obs: deque[dict] = deque(maxlen=CALIB_WINDOW)     # representative laps (rec["obs"] = log time - effect)
         self.times: list[float] = []                           # their lap times (for the slow-lap rule)
@@ -57,10 +61,15 @@ class LivePredictor:
 
     # ---- one lap -------------------------------------------------------------------------
     def lap(self, car: str, lap: int, lap_time: float, compound: str | None, tyre_age: float | None,
-            total_laps: int | None, track_temp: float | None, rain: bool, reason: str | None) -> dict:
-        """Record a completed lap. ``reason`` is the caller's exclusion (lap1, pit, neutralised, traffic) or None."""
-        rec = {"car": car, "lap": lap, "actual": lap_time, "pred": None, "delta": None, "clean": False,
-               "reason": reason, "state": None}
+            total_laps: int | None, track_temp: float | None, rain: bool, reason: str | None,
+            eff: float | None = None, with_next: bool = True) -> dict:
+        """Record a completed lap. ``reason`` is the caller's exclusion (lap1, pit, neutralised, traffic) or None.
+
+        ``pred`` is the prediction that was available *before* the lap: the model's, plus what has been learned about
+        this driver so far. ``static`` is the model alone and ``pre`` the history-only forecast (no calibration).
+        ``eff`` lets a caller that already computed the model's effect for the lap pass it in."""
+        rec = {"car": car, "lap": lap, "actual": lap_time, "pred": None, "static": None, "pre": None, "delta": None,
+               "next": None, "clean": False, "reason": reason, "state": None}
         comp = (compound or "").upper()
         if rain or comp in ("INTERMEDIATE", "WET"):
             rec["reason"] = reason or "wet"
@@ -70,18 +79,31 @@ class LivePredictor:
             rec["reason"] = reason or "laps"
         else:
             total_laps = total_laps or self.default_total   # the feed's lap count when it has one
-            eff = self.model.effect(car, self.circuit_key, comp, tyre_age, lap / total_laps, track_temp or TEMP_REF)
+            temp = track_temp or TEMP_REF
+            if eff is None:
+                eff = self.model.effect(car, self.circuit_key, comp, tyre_age, lap / total_laps, temp)
             level, state = self.level()
             rec["state"] = state
+            flt = self.filters.get(car)
+            if flt is None:
+                flt = self.filters[car] = DriverFilter(self.adapt)
             if level is not None:
-                rec["pred"] = math.exp(level + eff)
+                rec["static"] = math.exp(level + eff)
+                learned = flt.predict(tyre_age) if state == "ready" else 0.0   # learn only once the field level is calibrated
+                rec["pred"] = math.exp(level + eff + learned)
                 rec["delta"] = lap_time - rec["pred"]
+            if self.base is not None:
+                rec["pre"] = math.exp(self.base + eff)
             if reason is None and self.times and lap_time > SLOW_FACTOR * statistics.median(self.times):
                 rec["reason"] = "slow"
             if rec["reason"] is None:
                 rec["clean"], rec["obs"] = True, math.log(lap_time) - eff
+                if state == "ready":
+                    flt.update(comp, tyre_age, math.log(lap_time) - (level + eff))
                 self.obs.append(rec)
                 self.times.append(lap_time)
+            if with_next:
+                rec["next"] = self.predict_next(car, comp, tyre_age + 1, lap + 1, total_laps, temp)
         self.recent_wet.append(rec["reason"] == "wet" or (rain and reason != "lap1"))
         if self.is_wet() and not self.wet_seen:
             # a wet (or drying) track invalidates both the historical level and the dry laps calibrated so far:
@@ -89,11 +111,21 @@ class LivePredictor:
             self.wet_seen, self.base = True, None
             self.obs.clear()
             self.times.clear()
+            self.filters.clear()
         if self.paused():                      # wet, or still drying out: no prediction rather than a wrong one
-            rec["pred"] = rec["delta"] = None
+            rec["pred"] = rec["static"] = rec["pre"] = rec["delta"] = rec["next"] = None
             rec["state"] = "wet"
         self.history[car].append(rec)
         return rec
+
+    def predict_next(self, car: str, comp: str, tyre_age: float, lap: int, total_laps: int, temp: float) -> float | None:
+        """The prediction for this driver's next lap on the same tyres, with everything learned so far."""
+        level, state = self.level()
+        if level is None or lap > total_laps:
+            return None
+        flt = self.filters.get(car)
+        learned = flt.predict(tyre_age) if (flt is not None and state == "ready") else 0.0
+        return math.exp(level + self.model.effect(car, self.circuit_key, comp, tyre_age, lap / total_laps, temp) + learned)
 
     def retag(self, car: str, lap: int, reason: str) -> None:
         """A lap turned out not to be representative after all (e.g. pit entry reported just after it ended)."""
@@ -116,9 +148,11 @@ class LivePredictor:
         flag = None
         if avg is not None and len(recent) >= 3:
             flag = "slow" if avg >= DRIFT_SECONDS else "fast" if avg <= -DRIFT_SECONDS else None
+        flt = self.filters.get(car)
         return {"lap": last["lap"], "actual": last["actual"], "pred": last["pred"], "delta": last["delta"],
-                "clean": last["clean"], "code": last["reason"], "reason": REASONS.get(last["reason"] or "", ""),
-                "avg3": avg, "flag": flag}
+                "next": last["next"], "clean": last["clean"], "code": last["reason"],
+                "reason": REASONS.get(last["reason"] or "", ""), "avg3": avg, "flag": flag,
+                "learned": flt.summary() if flt is not None and flt.laps_learned else None}
 
     def is_wet(self) -> bool:
         return len(self.recent_wet) >= 10 and sum(self.recent_wet) / len(self.recent_wet) >= WET_SHARE
@@ -291,8 +325,8 @@ class LiveObserver:
         if d is None:
             return None
         code = d.get("Tla") or car
-        laps = [{"lap": r["lap"], "actual": r["actual"], "pred": r["pred"], "delta": r["delta"],
-                 "clean": r["clean"], "code": r["reason"]} for r in self.pred.history.get(code, [])]
+        laps = [{"lap": r["lap"], "actual": r["actual"], "pred": r["pred"], "static": r["static"], "delta": r["delta"],
+                 "next": r["next"], "clean": r["clean"], "code": r["reason"]} for r in self.pred.history.get(code, [])]
         return {"car": car, "code": code, "laps": laps}
 
     def snapshot(self) -> dict:
@@ -355,11 +389,13 @@ def resolve_circuit(circuit_key: int | None, short_name: str | None, store) -> i
 class Factory:
     """Makes a fresh observer per engine (each replay restart starts clean) around one fitted model."""
 
-    def __init__(self, model: PaceModel, circuit_key: int | None, year: int, default_total: int | None = None):
+    def __init__(self, model: PaceModel, circuit_key: int | None, year: int, default_total: int | None = None,
+                 adapt: Adapt | None = None):
         self.model, self.circuit_key, self.year, self.default_total = model, circuit_key, year, default_total
+        self.adapt = adapt if adapt is not None else load_adapt()
 
     def __call__(self, state: SessionState) -> LiveObserver:
-        return LiveObserver(LivePredictor(self.model, self.circuit_key, self.year, self.default_total), state)
+        return LiveObserver(LivePredictor(self.model, self.circuit_key, self.year, self.default_total, self.adapt), state)
 
 
 def factory_for(circuit_key: int | None, short_name: str | None, start: str | None, session_type: str | None = "Race",

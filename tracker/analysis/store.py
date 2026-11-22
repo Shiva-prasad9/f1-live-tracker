@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS laps (
     i1_speed INTEGER, i2_speed INTEGER, st_speed INTEGER, date_start TEXT, compound TEXT, tyre_age INTEGER,
     stint INTEGER, track_temp REAL, air_temp REAL, rain INTEGER, gap_ahead REAL, lap_frac REAL,
     reason TEXT, clean INTEGER, PRIMARY KEY (session_key, driver, lap));
+CREATE TABLE IF NOT EXISTS pred_laps (
+    session_key INTEGER, driver TEXT, lap INTEGER, comp TEXT, age INTEGER, clean INTEGER, reason TEXT,
+    actual REAL, pre REAL, static REAL, adaptive REAL, state TEXT, PRIMARY KEY (session_key, driver, lap));
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS raw (
     session_key INTEGER, endpoint TEXT, payload BLOB, PRIMARY KEY (session_key, endpoint));
 """
@@ -119,6 +123,34 @@ class Store:
         c.execute("DELETE FROM laps WHERE session_key=?", (key,))
         c.executemany(f"INSERT INTO laps ({','.join(LAP_COLS)}) VALUES ({','.join('?' * len(LAP_COLS))})",
                       [[r[k] for k in LAP_COLS] for r in rows])
+
+    # ---- predicted-vs-actual log and small settings ----------------------------------------------
+    def save_pred_laps(self, session_key: int, rows: list[tuple]) -> None:
+        with self._conn() as c:
+            c.execute("DELETE FROM pred_laps WHERE session_key=?", (session_key,))
+            c.executemany("INSERT OR REPLACE INTO pred_laps VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows)
+
+    def logged_sessions(self) -> set[int]:
+        with self._conn() as c:
+            return {r[0] for r in c.execute("SELECT DISTINCT session_key FROM pred_laps")}
+
+    def pred_laps(self, session_key: int) -> list[dict]:
+        with self._conn() as c:
+            return [dict(r) for r in c.execute("SELECT * FROM pred_laps WHERE session_key=? ORDER BY lap, driver", (session_key,))]
+
+    def rows(self, sql: str, args: tuple = ()) -> list[tuple]:
+        """Run a read-only query (used for the aggregate numbers the pages show)."""
+        with self._conn() as c:
+            return [tuple(r) for r in c.execute(sql, args)]
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._conn() as c:
+            c.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (key, value))
+
+    def get_meta(self, key: str) -> str | None:
+        with self._conn() as c:
+            r = c.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+            return r[0] if r else None
 
     # ---- reads -----------------------------------------------------------------------------
     def statuses(self) -> dict[int, str]:

@@ -13,12 +13,16 @@ import numpy as np
 from .features import COMPOUNDS, N_GLOBAL, TEMP_REF, Frame, design
 
 
+MODEL_VERSION = 2   # bump when the way the model is fitted changes: cached reports and logs from older versions are stale
+
+
 @dataclass(frozen=True)
 class Params:
     half_life: float = 180.0      # days: a race this old counts half as much
     lam_driver: float = 100.0     # ridge strength, in "pseudo-laps": prior pulling a driver effect to 0
     lam_circuit: float = 1000.0   # same, for per-circuit deviations from the global tyre/compound values
     lam_global: float = 1.0       # barely regularised: fuel, compound, degradation shared by all circuits
+    within: bool = True           # tyre / fuel effects from laps compared within the same driver and race
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -48,9 +52,21 @@ class PaceModel:
         if not self.train:
             raise ValueError("no races before the cut-off")
         w = np.array([0.5 ** ((self.as_of - f.races[i]["date"]) / self.p.half_life) for i in self.train])
-        A = np.tensordot(w, f.gram[self.train], axes=1) + np.diag(self._penalty())
-        b = w @ f.xty[self.train]
-        self.beta = np.linalg.solve(A, b)
+        if self.p.within:
+            # stage 1: tyre, age, fuel and circuit effects from laps compared within a driver's own race
+            q = f.driver_col
+            pen = self._penalty()
+            beta_nd = np.linalg.solve(np.tensordot(w, f.gram_w[self.train], axes=1) + np.diag(pen[:q]), w @ f.xty_w[self.train])
+            # stage 2: driver effects from what is left, with the race level removed as before
+            g = f.gram[self.train]
+            gd, cd = np.tensordot(w, g[:, q:, q:], axes=1), np.tensordot(w, g[:, q:, :q], axes=1)
+            bd = w @ f.xty[self.train][:, q:]
+            delta = np.linalg.solve(gd + np.diag(pen[q:]), bd - cd @ beta_nd)
+            self.beta = np.concatenate([beta_nd, delta])
+        else:
+            A = np.tensordot(w, f.gram[self.train], axes=1) + np.diag(self._penalty())
+            b = w @ f.xty[self.train]
+            self.beta = np.linalg.solve(A, b)
         self.fe = {i: float(f.ybar[i] - f.xbar[i] @ self.beta) for i in self.train}
         return self
 
@@ -106,6 +122,21 @@ class PaceModel:
         x = design(np.array([COMPOUNDS.index(compound)]), np.array([float(tyre_age)]), np.array([lap_frac]),
                    np.array([track_temp]), np.array([circ]), np.array([drv]), len(f.circuits), len(f.drivers))
         return float((x @ self.beta)[0])
+
+    def effects(self, drivers: list[str], circuit_key: int | None, compounds: list, ages, fracs, temps) -> np.ndarray:
+        """``effect`` for many laps at once (NaN where the compound is not a slick)."""
+        f = self.f
+        n = len(compounds)
+        ok = np.array([c in COMPOUNDS for c in compounds])
+        comp = np.array([COMPOUNDS.index(c) if c in COMPOUNDS else 1 for c in compounds])
+        circ = np.full(n, f.circuits.index(circuit_key) if circuit_key in f.circuits else -1)
+        didx = {d: i for i, d in enumerate(f.drivers)}
+        drv = np.array([didx.get(d, -1) for d in drivers])
+        x = design(comp, np.asarray(ages, float), np.asarray(fracs, float), np.asarray(temps, float), circ, drv,
+                   len(f.circuits), len(f.drivers))
+        out = x @ self.beta
+        out[~ok] = np.nan
+        return out
 
     def predict(self, base_log: float, driver: str, circuit_key: int, compound: str, tyre_age: float,
                 lap_frac: float, track_temp: float = TEMP_REF) -> float:

@@ -79,7 +79,7 @@ def run(years: list[int], store: Store | None = None, force: bool = False, inclu
         progress: Callable[[dict], None] | None = None, get: Callable = openf1.get) -> dict:
     """Ingest every finished race of ``years``. Returns counts and whether OpenF1 locked us out."""
     store = store or Store()
-    report = {"ok": 0, "empty": 0, "error": 0, "skipped": 0, "locked": False, "total": 0, "message": ""}
+    report = {"ok": 0, "empty": 0, "error": 0, "skipped": 0, "locked": False, "total": 0, "message": "", "stored_keys": []}
     emit = progress or (lambda _: None)
     try:
         races = list_races(years, include_sprint, get=get)
@@ -99,7 +99,10 @@ def run(years: list[int], store: Store | None = None, force: bool = False, inclu
             report["skipped"] += 1
             continue
         try:
-            report[ingest_session(store, s, get)] += 1
+            result = ingest_session(store, s, get)
+            report[result] += 1
+            if result == "ok":
+                report["stored_keys"].append(s["session_key"])
         except openf1.OpenF1Locked as e:
             report.update(locked=True, message=str(e))
             break

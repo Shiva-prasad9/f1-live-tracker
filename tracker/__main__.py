@@ -1,4 +1,4 @@
-"""python -m tracker {live,serve,replay,build-track,validate,analysis-ingest,analysis-rebuild,analysis-status,analysis-model}"""
+"""python -m tracker {live,serve,replay,build-track,validate,analysis-ingest,analysis-rebuild,analysis-status,analysis-model,analysis-update,analysis-tune}"""
 from __future__ import annotations
 
 import argparse
@@ -73,10 +73,33 @@ def main(argv=None) -> int:
     sub.add_parser("analysis-rebuild", help="re-tag stored laps after changing a threshold (no download)")
     sub.add_parser("analysis-status", help="what the analysis dataset holds")
     sub.add_parser("analysis-model", help="fit the pace model, backtest it and print the result")
+    sub.add_parser("analysis-update", help="download new races and add them to the accuracy log (what the page does every few hours)")
+    sub.add_parser("analysis-tune", help="re-tune the in-race learning on past races and rebuild the accuracy log")
 
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
+
+    if args.cmd == "analysis-update":
+        from .analysis import ingest, review
+        r = ingest.run(ingest.available_years(), progress=lambda s: print(f"\r[{s['done']}/{s['total']}] {s['current']:<48}", end="", flush=True))
+        print(f"\nstored {r['ok']}, already stored {r['skipped']}, empty {r['empty']}, errors {r['error']}"
+              + (f"\nPAUSED: {r['message']} Run again later." if r["locked"] else ""))
+        from .analysis.store import Store
+        print(f"{review.refresh_log(Store(), r['stored_keys'])} races added or refreshed in the accuracy log")
+        return 0
+
+    if args.cmd == "analysis-tune":
+        from .analysis import review
+        from .analysis.online import save_adapt
+        from .analysis.store import Store
+        st = Store()
+        best, info = review.tune(st, progress=print)
+        save_adapt(best, info)
+        n = review.build_log(st, best)
+        print(f"tuned on {info['races']} races before {review.HOLDOUT_FROM}: error {info['error_before']:.3f} s without learning, "
+              f"{info['error_tuned']:.3f} s with. Accuracy log rebuilt for {n} races.\n{best.as_dict()}")
+        return 0
 
     if args.cmd == "analysis-model":
         from .analysis import service

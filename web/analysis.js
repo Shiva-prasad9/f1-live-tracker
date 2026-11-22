@@ -314,16 +314,19 @@ async function loadCoverage(full) {
 })();
 
 // ---- tabs ----------------------------------------------------------------------------------------
+const TABS = ["next", "review", "acc", "data", "model"];
+const TAB_HOOKS = {};                       // name -> function that loads the tab the first time (registered below / in forecast.js)
 function showTab(name) {
-  for (const t of ["data", "model"]) {
+  if (!TABS.includes(name)) name = "next";
+  for (const t of TABS) {
     $("tab-" + t).hidden = t !== name;
     $("t-" + t).setAttribute("aria-selected", String(t === name));
   }
-  try { history.replaceState(null, "", name === "model" ? "#model" : location.pathname); } catch (e) { /* ignore */ }
-  if (name === "model") loadModel();
+  try { history.replaceState(null, "", name === "next" ? location.pathname : "#" + name); } catch (e) { /* ignore */ }
+  if (TAB_HOOKS[name]) TAB_HOOKS[name]();
 }
-$("t-data").addEventListener("click", () => showTab("data"));
-$("t-model").addEventListener("click", () => showTab("model"));
+for (const t of TABS) $("t-" + t).addEventListener("click", () => showTab(t));
+TAB_HOOKS.model = () => loadModel();
 
 // ---- pace model ----------------------------------------------------------------------------------
 const M = { report: null, filter: "holdout", sort: "circuit", loading: false };
@@ -438,7 +441,7 @@ function renderDriverTable() {
       <td><div class="dv"><i style="width:${6 + (94 * (d.effect_pct - lo)) / Math.max(1e-9, hi - lo)}%"></i></div></td><td class="n dim sm-hide">${num(d.laps)}</td></tr>`).join("") + `</tbody></table>`;
 }
 
-if (location.hash === "#model") showTab("model");
+
 
 
 // ---- predicted vs actual for one backtested race --------------------------------------------------

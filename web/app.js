@@ -331,6 +331,7 @@ function paceCardRows(c) {
   const why = p.clean ? "" : ` <span class="muted">(${esc(p.reason || "not representative")})</span>`;
   return `<span>Predicted</span><span>${fmtLap(p.pred)}</span>` +
     `<span>vs prediction</span><span class="${p.delta <= -0.3 ? "green" : ""}">${fmtDelta(p.delta)} s${why}</span>` +
+    (p.next != null ? `<span>Next lap</span><span>${fmtLap(p.next)}</span>` : "") +
     (p.avg3 != null ? `<span>Last 3 clean</span><span>${fmtDelta(p.avg3)} s</span>` : "");
 }
 
@@ -354,7 +355,7 @@ function updatePaceUi(d) {
   if (has && paceOn) {
     const need = `${p.clean} of ${p.needed} clean laps`;
     const dTip = tipIcon("delta"), sTip = tipIcon("pace_state");
-    txt = p.state === "ready" ? `<b>Δ</b>${dTip} = last lap minus the model's prediction, calibrated on this race. Faded: traffic, pit or safety-car lap.` +
+    txt = p.state === "ready" ? `<b>Δ</b>${dTip} = last lap minus the prediction made before it, learning each driver as the race goes. Faded: traffic, pit or safety-car lap.` +
         (p.wet_seen ? " Less reliable: it has rained, and the track is still changing." : "") + sTip
       : p.state === "estimate" ? `<b>Δ</b>${dTip} is an estimate from past races (${need} so far); it sharpens once ${p.needed} clean laps are in.${sTip}`
       : p.state === "wet" ? `<b>Δ</b>${dTip} paused: the model only knows dry running.${sTip}`
@@ -398,7 +399,8 @@ function drawPaceChart(num, h) {
   const vals = laps.flatMap((l) => [l.clean ? l.actual : null, l.pred]).filter((v) => v != null).sort((a, b) => a - b);
   const pool = vals.length ? vals : laps.map((l) => l.actual).sort((a, b) => a - b);
   const lo = pool[Math.floor(0.02 * (pool.length - 1))] - 0.4, hi = pool[Math.ceil(0.98 * (pool.length - 1))] + 0.4;
-  const n0 = laps[0].lap, n1 = laps[laps.length - 1].lap;
+  const lastL = laps[laps.length - 1], nextV = lastL.next;      // the prediction already made for the car's next lap
+  const n0 = laps[0].lap, n1 = lastL.lap + (nextV != null ? 1 : 0);
   const X = (n) => L + ((n - n0) / Math.max(1, n1 - n0)) * (W - L - R);
   const Y = (v) => T + (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - T - B);
   const line = laps.filter((l) => l.pred != null).map((l) => `${X(l.lap).toFixed(1)},${Y(l.pred).toFixed(1)}`).join(" ");
@@ -407,12 +409,13 @@ function drawPaceChart(num, h) {
     return l.clean ? `<circle cx="${X(l.lap).toFixed(1)}" cy="${Y(l.actual).toFixed(1)}" r="2.4" fill="${color}"><title>${esc(tip)}</title></circle>`
       : `<circle cx="${X(l.lap).toFixed(1)}" cy="${Y(l.actual).toFixed(1)}" r="2.2" fill="none" stroke="${color}" stroke-opacity=".6"><title>${esc(tip)}</title></circle>`;
   }).join("");
+  const mark = nextV == null ? "" : `<path d="M${X(lastL.lap + 1).toFixed(1)} ${(Y(nextV) - 4.5).toFixed(1)}l4.5 4.5l-4.5 4.5l-4.5 -4.5z" fill="#0b0d14" stroke="#7fd0ff" stroke-width="1.4"><title>${esc(`Predicted next lap (${lastL.lap + 1}): ${fmtLap(nextV)}`)}</title></path>`;
   const ticks = [lo, (lo + hi) / 2, hi];
   paceChartEl.innerHTML = head + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lap times of ${esc(code)} against the prediction">` +
     ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}" stroke="#2a2e38"/><text x="${L - 3}" y="${(Y(t) + 3).toFixed(1)}" text-anchor="end">${fmtLap(t).replace(/\.\d+$/, "")}</text>`).join("") +
     `<text x="${L}" y="${H - 3}">lap ${n0}</text><text x="${W - R}" y="${H - 3}" text-anchor="end">${n1}</text>` +
-    (line ? `<polyline points="${line}" fill="none" stroke="#7fd0ff" stroke-width="1.2" stroke-dasharray="3 2"/>` : "") + dots + `</svg>` +
-    `<div class="pcleg"><span>● representative</span><span>○ other</span><span style="color:#7fd0ff">- - predicted</span></div>`;
+    (line ? `<polyline points="${line}" fill="none" stroke="#7fd0ff" stroke-width="1.2" stroke-dasharray="3 2"/>` : "") + dots + mark + `</svg>` +
+    `<div class="pcleg"><span>● representative</span><span>○ other</span><span style="color:#7fd0ff">- - predicted</span><span style="color:#7fd0ff">◇ next lap</span></div>`;
 }
 
 function togglePace() {
