@@ -84,6 +84,19 @@ def evaluate(frame: Frame, params: Params, r: int, calib_laps: int = CALIB_LAPS)
     }
 
 
+def race_level(m: PaceModel, frame: Frame, r: int, base: float | None, calib_laps: int = CALIB_LAPS) -> tuple[float, int]:
+    """The race's pace level (log s) set from its first ``calib_laps`` laps, and the last lap used. Falls back to
+    all laps when the early ones are too few to trust (and ignores ``base``: it only matters with no laps at all)."""
+    a, b = frame.sl[r]
+    xb, ylog, lap = m.row_effects(slice(a, b)), frame.y[a:b], frame.lap[a:b]
+    uniq = np.unique(lap)
+    cutoff = int(uniq[min(calib_laps, len(uniq)) - 1])
+    early = lap <= cutoff
+    if early.sum() >= 10:
+        return m.calibrate(base if base is not None else 0.0, ylog[early], xb[early]), cutoff
+    return m.calibrate(base if base is not None else 0.0, ylog, xb), cutoff
+
+
 def race_detail(frame: Frame, params: Params, r: int, calib_laps: int = CALIB_LAPS) -> dict | None:
     """Every representative lap of race ``r`` with what the model (trained only on earlier races) predicted:
     ``pred`` after recalibrating on the first laps, ``pre`` from history alone. For the page's plots."""
@@ -95,10 +108,8 @@ def race_detail(frame: Frame, params: Params, r: int, calib_laps: int = CALIB_LA
     base = m.base_log(race["circuit_key"], race["year"])
     a, b = frame.sl[r]
     xb, ylog, t, lap, comp = m.row_effects(slice(a, b)), frame.y[a:b], frame.t[a:b], frame.lap[a:b], frame.comp[a:b]
-    uniq = np.unique(lap)
-    cutoff = int(uniq[min(calib_laps, len(uniq)) - 1])
+    level, cutoff = race_level(m, frame, r, base, calib_laps)
     early = lap <= cutoff
-    level = m.calibrate(base if base is not None else 0.0, ylog[early] if early.sum() >= 10 else ylog, xb[early] if early.sum() >= 10 else xb)
     pred = np.exp(level + xb)
     pre = np.exp(base + xb) if base is not None else None
     age = np.rint(10.0 * frame.X[a:b][np.arange(b - a), 3 + comp]).astype(int)

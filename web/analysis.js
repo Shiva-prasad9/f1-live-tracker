@@ -9,7 +9,7 @@ const REASON = { no_time: "No lap time", lap1: "Lap 1", pit_in: "In-lap", pit_ou
   neutralised: "Safety car / flag", traffic: "Traffic", slow: "Slow lap" };
 const PAGE = 100;
 
-const S = { cov: null, season: null, key: null, driver: "all", onlyClean: false, race: null, shown: PAGE, polling: false };
+const S = { pred: null, predCache: {}, cov: null, season: null, key: null, driver: "all", onlyClean: false, race: null, shown: PAGE, polling: false };
 
 function lapTime(t) {
   if (t == null) return "–";
@@ -154,10 +154,25 @@ async function selectRace(key) {
 async function loadRace() {
   if (S.key == null) { S.race = null; renderDriverSelect(); renderDetail(); return; }
   $("detail").innerHTML = `<div class="empty">Loading laps…</div>`;
+  S.pred = null;
   try { S.race = await getJSON(`/api/analysis/race?session_key=${S.key}`); }
   catch (e) { $("detail").innerHTML = `<div class="empty"><b>Could not load this race</b>${esc(e.message)}</div>`; return; }
   renderDriverSelect(); renderDetail();
+  loadPredictions(S.key);
 }
+
+// The model's prediction for every lap, drawn as a dashed line; arrives a moment after the laps themselves.
+async function loadPredictions(key) {
+  if (!S.predCache[key]) {
+    try { S.predCache[key] = await getJSON(`/api/analysis/race/predictions?session_key=${key}`); }
+    catch (e) { S.predCache[key] = { available: false, reason: "it could not be loaded." }; }
+  }
+  if (S.key !== key) return;                                   // the user moved on to another race meanwhile
+  const r = S.predCache[key];
+  S.pred = { available: !!r.available, reason: r.reason || "", map: new Map((r.preds || []).map(([d, n, v]) => [`${d}|${n}`, v])) };
+  renderDetail();
+}
+const predOf = (l) => (S.pred && S.pred.available ? S.pred.map.get(`${l.driver}|${l.lap}`) : undefined);
 
 function renderDriverSelect() {
   const ds = S.race ? S.race.drivers : [];
@@ -201,6 +216,8 @@ function chart(laps) {
   const pool = clean.length ? clean : laps.map((l) => l.lap_time).sort((a, b) => a - b);
   const med = pool[Math.floor(pool.length / 2)];
   let y0 = Math.floor((pool[0] - 0.3) * 2) / 2, y1 = Math.ceil((med * 1.1) * 2) / 2;
+  const predicted = laps.map(predOf).filter((v) => v != null);
+  if (predicted.length) y0 = Math.min(y0, Math.floor((Math.min(...predicted) - 0.3) * 2) / 2);   // keep the prediction in view
   if (y1 - y0 < 2) y1 = y0 + 2;
   const maxLap = S.race.session.race_laps || Math.max(...laps.map((l) => l.lap));
   const X = (n) => L + ((n - 1) / Math.max(1, maxLap - 1)) * (W - L - R);
@@ -212,21 +229,40 @@ function chart(laps) {
   const dots = laps.filter((l) => { if (l.lap_time > y1) { off++; return false; } return true; }).map((l) => {
     const [letter, col] = compound(l.compound);
     const tip = `${driverName()(l.driver)} · lap ${l.lap} · ${lapTime(l.lap_time)} · ${l.compound ? l.compound.toLowerCase() + ", " + l.tyre_age + " laps old" : "tyre unknown"}` +
-      ` · ${l.clean ? "representative" : REASON[l.reason] || l.reason}`;
+      ` · ${l.clean ? "representative" : REASON[l.reason] || l.reason}` +
+      (predOf(l) != null ? ` · predicted ${lapTime(predOf(l))} (${l.lap_time >= predOf(l) ? "+" : "−"}${Math.abs(l.lap_time - predOf(l)).toFixed(2)} s)` : "");
     return l.clean
       ? `<circle cx="${X(l.lap).toFixed(1)}" cy="${Y(l.lap_time).toFixed(1)}" r="3.4" fill="${col}"><title>${esc(tip)}</title></circle>`
       : `<circle cx="${X(l.lap).toFixed(1)}" cy="${Y(l.lap_time).toFixed(1)}" r="2.6" fill="none" stroke="${col}" stroke-opacity="${S.driver === "all" ? ".3" : ".7"}" stroke-width="1.3"><title>${esc(tip)}</title></circle>`;
   }).join("");
   const line = S.driver !== "all"
     ? `<polyline fill="none" stroke="#5b6275" stroke-width="1.2" points="${laps.filter((l) => l.clean && l.lap_time <= y1).map((l) => `${X(l.lap).toFixed(1)},${Y(l.lap_time).toFixed(1)}`).join(" ")}"/>` : "";
+  // the prediction: one run per stretch of consecutive laps (it breaks at pit stops, which have no prediction);
+  // for the whole field it is the median prediction of the cars shown on each lap
+  const byLap = new Map();
+  for (const l of laps) { const v = predOf(l); if (v != null) (byLap.get(l.lap) || byLap.set(l.lap, []).get(l.lap)).push(v); }
+  const pts = [...byLap].sort((a, b) => a[0] - b[0]).map(([n, v]) => [n, v.slice().sort((a, b) => a - b)[Math.floor(v.length / 2)]]);
+  const runs = []; let run = [];
+  for (const [n, v] of pts) { if (run.length && n - run.at(-1)[0] > 1) { runs.push(run); run = []; } run.push([n, v]); }
+  if (run.length) runs.push(run);
+  const predLine = runs.filter((r) => r.length > 1).map((r) => `<polyline fill="none" stroke="#7fb4ff" stroke-width="1.7" stroke-dasharray="6 3" points="${r.map(([n, v]) => `${X(n).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")}"/>`).join("");
+  const predLegend = S.pred && S.pred.available && pts.length ? `<span style="color:#7fb4ff">- - Predicted${S.driver === "all" ? " (field median)" : ""}</span>${tipIcon("lap_pred")}`
+    : S.pred && !S.pred.available ? `<span>No prediction: ${esc(S.pred.reason)}</span>` : "";
   const present = [...new Set(laps.map((l) => l.compound || "?"))];
   const legend = present.map((c) => `<span><i class="dot" style="background:${compound(c === "?" ? null : c)[1]}"></i>${c === "?" ? "Unknown tyre" : c[0] + c.slice(1).toLowerCase()}</span>`).join("");
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" style="--fs:${narrow ? 12.5 : 11.5}px" role="img" aria-label="Lap time against lap number">
     ${yt.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}" stroke="#2a2e38"/><text x="${L - 8}" y="${(Y(t) + 4).toFixed(1)}" text-anchor="end">${lapTime(t).slice(0, -2)}</text>`).join("")}
     ${xt.map((n) => `<text x="${X(n).toFixed(1)}" y="${H - 12}" text-anchor="middle">${n}</text>`).join("")}
     <text x="${(L + W - R) / 2}" y="${H - 0}" text-anchor="middle">Lap</text>
-    ${line}${dots}</svg>
-    <div class="legend">${legend}<span><i class="hollow"></i>Not representative (hover a dot for the reason)</span>${tipIcon("chart_dots")}${off ? `<span>${off} slower laps are off the scale</span>` : ""}</div>`;
+    ${line}${predLine}${dots}</svg>
+    <div class="legend">${legend}<span><i class="hollow"></i>Not representative (hover a dot for the reason)</span>${tipIcon("chart_dots")}${predLegend}${off ? `<span>${off} slower laps are off the scale</span>` : ""}</div>`;
+}
+
+function predCells(l) {
+  const v = predOf(l);
+  if (v == null) return `<td class="n muted sm-hide">–</td><td class="n muted sm-hide">–</td>`;
+  const d = l.lap_time - v;
+  return `<td class="n muted sm-hide">${lapTime(v)}</td><td class="n sm-hide ${d >= 0.3 ? "slow" : d <= -0.3 ? "fast" : "muted"}">${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(2)}</td>`;
 }
 
 function table(laps) {
@@ -235,14 +271,14 @@ function table(laps) {
   const rows = laps.slice(0, S.shown);
   const body = rows.map((l) => {
     const [letter, col] = compound(l.compound);
-    return `<tr><td>${l.lap}</td><td>${esc(nm(l.driver))}</td><td class="n"><b>${lapTime(l.lap_time)}</b></td>
-      <td class="n muted">${sec(l.s1)}</td><td class="n muted">${sec(l.s2)}</td><td class="n muted">${sec(l.s3)}</td>
-      <td><i class="dot" style="background:${col}"></i>${l.compound ? l.compound[0] + l.compound.slice(1).toLowerCase() : "–"}</td>
-      <td class="n">${l.tyre_age ?? "–"}</td><td class="n">${l.gap_ahead == null ? "–" : l.gap_ahead.toFixed(1) + " s"}</td>
+    return `<tr><td>${l.lap}</td><td>${esc(nm(l.driver))}</td><td class="n"><b>${lapTime(l.lap_time)}</b></td>${predCells(l)}
+      <td class="n muted sm-hide">${sec(l.s1)}</td><td class="n muted sm-hide">${sec(l.s2)}</td><td class="n muted sm-hide">${sec(l.s3)}</td>
+      <td><i class="dot" style="background:${col}"></i><span class="sm-hide">${l.compound ? l.compound[0] + l.compound.slice(1).toLowerCase() : "–"}</span></td>
+      <td class="n sm-hide">${l.tyre_age ?? "–"}</td><td class="n sm-hide">${l.gap_ahead == null ? "–" : l.gap_ahead.toFixed(1) + " s"}</td>
       <td>${l.clean ? `<span class="chip ok">Representative</span>` : `<span class="chip warn">${esc(REASON[l.reason] || l.reason)}</span>`}</td></tr>`;
   }).join("");
-  return `<div class="scroll" style="margin-top:16px"><table><thead><tr><th>Lap</th><th>Driver</th><th class="n">Time</th>
-    <th class="n">S1${tipIcon("sectors")}</th><th class="n">S2</th><th class="n">S3</th><th>Tyre${tipIcon("tyre")}</th><th class="n">Age${tipIcon("tyre_age")}</th><th class="n">Gap ahead${tipIcon("gap_ahead")}</th><th>Status${tipIcon("lap_status")}</th></tr></thead>
+  return `<div class="scroll" style="margin-top:16px"><table><thead><tr><th>Lap</th><th>Driver</th><th class="n">Time</th><th class="n sm-hide">Predicted${tipIcon("lap_pred")}</th><th class="n sm-hide">Actual − pred.${tipIcon("lap_delta")}</th>
+    <th class="n sm-hide">S1${tipIcon("sectors")}</th><th class="n sm-hide">S2</th><th class="n sm-hide">S3</th><th>Tyre${tipIcon("tyre")}</th><th class="n sm-hide">Age${tipIcon("tyre_age")}</th><th class="n sm-hide">Gap ahead${tipIcon("gap_ahead")}</th><th>Status${tipIcon("lap_status")}</th></tr></thead>
     <tbody>${body}</tbody></table></div>
     <div class="more muted">Showing ${rows.length} of ${laps.length} laps ${rows.length < laps.length ? `<button class="ghost" id="more">Show ${Math.min(PAGE, laps.length - rows.length)} more</button>` : ""}</div>`;
 }

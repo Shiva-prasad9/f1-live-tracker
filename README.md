@@ -49,7 +49,7 @@ In the page:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt      # adds pytest + matplotlib
-pytest                                   # 84 tests
+pytest                                   # 87 tests
 
 python -m tracker live                                   # same as run.py live
 python -m tracker serve                                  # same as run.py replay (race picker in the browser)
@@ -75,6 +75,9 @@ downloading. Code: `tracker/analysis/` (never imports the server). Races that Op
 cancelled 2023 Emilia Romagna GP) show as "No data". Every unfamiliar term (representative lap, lap status,
 conditions, Δ…) has an **ⓘ** icon: hover it, tap it on a phone, or tab to it, for a plain-language definition
 (`web/tips.js` holds the glossary).
+The race-laps chart on the Dataset tab also draws the model's **predicted lap time** (dashed, for the chosen driver
+or the field median) and the table has Predicted and Actual − pred. columns: the prediction is for a lap in clear air,
+so the gap above it is roughly what traffic, a mistake or a safety car cost. Wet races have no prediction.
 
 ### Pace model
 

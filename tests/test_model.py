@@ -301,3 +301,70 @@ def test_service_and_routes_for_race_detail(tmp_path, monkeypatch):
 
     asyncio.run(go())
     live._MODEL_CACHE.update(fp=None, frame=None)
+
+
+# ---- per-lap predictions for the dataset page's chart -----------------------------------------------
+def test_race_predictions_cover_every_lap_with_a_tyre_except_pit_laps(tmp_path, monkeypatch):
+    import sqlite3
+    from tracker.analysis import live
+    monkeypatch.setattr(service, "MODEL_CACHE", tmp_path / "none.json")
+    live._MODEL_CACHE.update(fp=None, frame=None)
+    store = Store(tmp_path / "t.db")
+    races = fill_store(store, wet={(2023, 2)})
+    key = races[-1]["session_key"]
+    c = sqlite3.connect(store.path)
+    c.execute("UPDATE laps SET reason='pit_in', clean=0 WHERE session_key=? AND driver=1 AND lap=20", (key,))        # in-lap
+    c.execute("UPDATE laps SET reason='traffic', clean=0 WHERE session_key=? AND driver=2 AND lap BETWEEN 10 AND 14", (key,))
+    c.execute("UPDATE laps SET rain=1 WHERE session_key=? AND driver=3 AND lap=30", (key,))
+    c.execute("UPDATE laps SET compound=NULL WHERE session_key=? AND driver=4 AND lap=31", (key,))
+    c.commit(); c.close()
+    r = service.race_predictions(key, store)
+    assert r["available"] and r["calib_laps"] >= 2
+    have = {(d, n) for d, n, _ in r["preds"]}
+    assert (1, 20) not in have and (3, 30) not in have and (4, 31) not in have          # pit lap, rain lap, unknown tyre
+    assert all((2, n) in have for n in range(10, 15))                                   # traffic laps ARE predicted (clear-air time)
+    assert len(have) == len(r["preds"]) == 6 * 49 - 3
+    actual = {(l["driver"], l["lap"]): l["lap_time"] for l in store.laps(key)}
+    err = [abs(actual[(d, n)] - p) for d, n, p in r["preds"]]
+    assert sum(err) / len(err) < 0.3                                                    # calibrated on the race's first laps
+    assert all(40 < p < 160 for _, _, p in r["preds"])
+
+
+def test_race_predictions_say_why_there_are_none(tmp_path, monkeypatch):
+    from tracker.analysis import live
+    monkeypatch.setattr(service, "MODEL_CACHE", tmp_path / "none.json")
+    live._MODEL_CACHE.update(fp=None, frame=None)
+    store = Store(tmp_path / "t.db")
+    races = fill_store(store, wet={(2023, 2)})
+    wet = next(r for r in races if r["wet"])
+    out = service.race_predictions(wet["session_key"], store)
+    assert out["available"] is False and "wet" in out["reason"] and "preds" not in out
+    store.mark({"session_key": 5, "year": 2023, "circuit_key": 1, "circuit_short_name": "X", "date_start": "2023-01-01T00:00:00+00:00"}, "empty", "")
+    assert service.race_predictions(5, store)["available"] is False
+    assert service.race_predictions(424242, store) is None
+    first = races[0]                                                                    # nothing earlier to learn from
+    assert service.race_predictions(first["session_key"], store)["available"] is False
+    empty = service.race_predictions(races[-1]["session_key"], Store(tmp_path / "empty.db"))
+    assert empty is None                                                                # unknown there
+
+
+def test_predictions_route(tmp_path, monkeypatch):
+    import asyncio
+    from aiohttp.test_utils import TestClient, TestServer
+    from tracker import server
+    from tracker.analysis import live
+    monkeypatch.setattr(service, "MODEL_CACHE", tmp_path / "none.json")
+    live._MODEL_CACHE.update(fp=None, frame=None)
+    store = Store(tmp_path / "t.db")
+    key = fill_store(store)[-1]["session_key"]
+    monkeypatch.setattr(service, "Store", lambda: store)
+
+    async def go():
+        async with TestClient(TestServer(server.make_app({}, server.Broadcaster()))) as c:
+            r = await c.get(f"/api/analysis/race/predictions?session_key={key}")
+            assert r.status == 200 and (await r.json())["available"] is True
+            assert (await c.get("/api/analysis/race/predictions?session_key=1")).status == 404
+            assert (await c.get("/api/analysis/race/predictions")).status == 400
+
+    asyncio.run(go())
+    live._MODEL_CACHE.update(fp=None, frame=None)

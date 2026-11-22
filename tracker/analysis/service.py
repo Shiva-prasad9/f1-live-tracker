@@ -163,3 +163,45 @@ def model_race(session_key: int, store: Store | None = None) -> dict | None:
         return None
     idx = next((i for i, r in enumerate(frame.races) if r["session_key"] == session_key), None)
     return None if idx is None else backtest.race_detail(frame, live._params(), idx)
+
+
+def race_predictions(session_key: int, store: Store | None = None) -> dict | None:
+    """What the model expects of every lap that has a known tyre, as if driven in clear air: for the dataset page's
+    chart. The model sees only earlier races and is calibrated on this race's first laps. None = unknown race;
+    ``available: False`` with a reason when the model cannot speak about it (wet race, no data...)."""
+    import math
+
+    from . import live
+    from .features import COMPOUNDS, TEMP_REF
+    from .model import PaceModel
+    store = store or Store()
+    s = store.session(session_key)
+    if s is None:
+        return None
+    if s["status"] != "ok":
+        return {"available": False, "reason": "OpenF1 has no lap data for this race."}
+    if s["wet"]:
+        return {"available": False, "reason": "it was a wet race and the model only predicts dry running."}
+    try:
+        frame = live._frame(store)
+    except ValueError:
+        return {"available": False, "reason": "the model has no data to learn from yet."}
+    idx = next((i for i, r in enumerate(frame.races) if r["session_key"] == session_key), None)
+    if idx is None:
+        return {"available": False, "reason": "too few representative dry laps in this race to model it."}
+    race = frame.races[idx]
+    try:
+        m = PaceModel(frame, live._params()).fit(as_of=race["date"])
+    except ValueError:
+        return {"available": False, "reason": "there are no earlier races to learn from."}
+    level, cutoff = backtest.race_level(m, frame, idx, m.base_log(race["circuit_key"], race["year"]))
+    names = {d["driver"]: d["acronym"] or f"#{d['driver']}" for d in store.drivers(session_key)}
+    preds = []
+    for l in store.laps(session_key):
+        if (l["compound"] not in COMPOUNDS or l["tyre_age"] is None or l["lap_frac"] is None or l["rain"]
+                or l["reason"] in ("pit_in", "pit_out")):
+            continue                                  # a pit lap includes the stop; without a tyre there is nothing to predict
+        eff = m.effect(names.get(l["driver"], ""), race["circuit_key"], l["compound"], l["tyre_age"], l["lap_frac"],
+                       l["track_temp"] if l["track_temp"] is not None else TEMP_REF)
+        preds.append([l["driver"], l["lap"], round(math.exp(level + eff), 3)])
+    return {"available": True, "calib_laps": cutoff, "preds": preds}
