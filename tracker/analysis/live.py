@@ -117,7 +117,8 @@ class LivePredictor:
         if avg is not None and len(recent) >= 3:
             flag = "slow" if avg >= DRIFT_SECONDS else "fast" if avg <= -DRIFT_SECONDS else None
         return {"lap": last["lap"], "actual": last["actual"], "pred": last["pred"], "delta": last["delta"],
-                "clean": last["clean"], "reason": REASONS.get(last["reason"] or "", ""), "avg3": avg, "flag": flag}
+                "clean": last["clean"], "code": last["reason"], "reason": REASONS.get(last["reason"] or "", ""),
+                "avg3": avg, "flag": flag}
 
     def is_wet(self) -> bool:
         return len(self.recent_wet) >= 10 and sum(self.recent_wet) / len(self.recent_wet) >= WET_SHARE

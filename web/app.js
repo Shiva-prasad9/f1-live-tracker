@@ -336,6 +336,7 @@ function paceCardRows(c) {
 function paceCell(c, pace) {
   const p = c.pace;
   if (!p || p.delta == null) return `<span class="dl"></span>`;
+  if (p.code === "pit") return `<span class="dl dim" title="${esc(`${fmtLap(p.actual)}: a pit lap includes the stop, so it says nothing about pace`)}">PIT</span>`;
   const cls = ["dl", p.delta <= -0.3 ? "fast" : p.delta >= 0.3 ? "slow" : "",
     p.clean && pace.state === "ready" ? "" : "dim", p.flag ? "flag" : ""].filter(Boolean).join(" ");
   const title = `${fmtLap(p.actual)} against a predicted ${fmtLap(p.pred)}` + (p.clean ? "" : ` · ${p.reason || "not representative"}`) +

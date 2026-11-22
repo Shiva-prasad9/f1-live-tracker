@@ -122,6 +122,8 @@ def test_pit_in_and_out_laps_are_flagged_and_tyre_age_restarts(world):
     f.lap(15, only=["AAA"]); f.lap(16, only=["AAA"]); f.lap(17, only=["AAA"])
     h = {r["lap"]: r for r in f.pred.history["AAA"]}
     assert h[14]["reason"] == "pit" and h[15]["reason"] == "pit"                  # in-lap and out-lap
+    f.lap(14, only=["AAA"])                                                        # a repeated lap number is ignored
+    assert f.obs.pred.car_summary("AAA")["code"] is None and f.obs.pred.car_summary("AAA")["clean"]   # last lap (17) is representative
     assert h[16]["reason"] != "pit" and h[17]["clean"]
     # the first lap on the new set has age 0, so lap 17 (third lap on it) has age 2: check through the model's view
     assert f.obs.stints["1"][0] == 2 and f.obs.stints["1"][1] == 0 and f.obs.stints["1"][2] == 14
@@ -144,6 +146,8 @@ def test_traffic_and_safety_car_laps_are_flagged_and_dimmed(world):
     f.lap(2)
     f.lap(3, gap="+0.8")                                                          # dirty air
     assert all(r["reason"] == "traffic" for h in f.pred.history.values() for r in h if r["lap"] == 3)
+    summary = f.obs.snapshot()["cars"]["1"]
+    assert summary["code"] == "traffic" and summary["reason"] == "Traffic" and not summary["clean"] and summary["delta"] is not None
     f.send(350, "TrackStatus", {"Status": "4"}); f.send(380, "TrackStatus", {"Status": "1"})
     f.lap(4)                                                                       # crossed at t=400, window ended 380 + 60 s tail
     assert all(r["reason"] == "neutralised" for h in f.pred.history.values() for r in h if r["lap"] == 4)

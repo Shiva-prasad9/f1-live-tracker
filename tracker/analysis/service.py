@@ -7,8 +7,6 @@ import threading
 from . import backtest, ingest
 from .store import ROOT, Store
 
-STATE_FIELDS = ("state", "done", "total", "current", "message", "ok", "empty", "error", "skipped")
-
 
 def issues(s: dict) -> list[str]:
     """Why a stored race should be treated with care (shown as a warning on the page)."""
@@ -145,7 +143,8 @@ class ModelJob:
         try:
             self.compute(store, force=True)
         except Exception as e:  # noqa: BLE001  (shown on the page)
-            self._error = "Not enough data to fit the model yet: " + str(e) if isinstance(e, ValueError) else str(e)
+            self._error = ("Not enough data to fit the model yet. Press “Update dataset” on the Dataset tab to download the races first."
+                           if isinstance(e, ValueError) else str(e))
         finally:
             with self._lock:
                 self._running = False
