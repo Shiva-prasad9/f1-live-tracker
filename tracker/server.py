@@ -301,6 +301,7 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
 
     async def forecast_get(request):
         from .analysis import forecast
+        from .analysis.store import Store
         try:
             key = int(request.query.get("circuit_key", ""))
             pit = int(request.query["pit"]) if request.query.get("pit") else None
@@ -308,7 +309,7 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
             return web.json_response({"error": "circuit_key (and pit) must be numbers"}, status=400)
         try:
             data = await run_blocking(lambda: forecast.forecast(key, request.query.get("first", "MEDIUM"),
-                                                                 request.query.get("second", "HARD"), pit))
+                                                                 request.query.get("second", "HARD"), pit, store=Store()))
         except ValueError as e:
             return web.json_response({"error": str(e)}, status=400)
         return web.json_response(data)
