@@ -78,7 +78,7 @@ time from earlier seasons, learn from the race as it happens, then check how clo
   much quicker or slower than expected they are today and how fast their tyres wear, and predicts the next lap with
   that (lap 5 predicts lap 6). Each lap's prediction is made *before* the lap, so the error is a real forecasting
   error. The tower shows predicted against actual (Δ), and the chart of the pinned car marks its predicted next lap.
-- **Race review**: pick any past race and driver: actual lap times against the prediction made one lap ahead, the
+- **Predicted vs actual**: pick any past race and driver: actual lap times against the prediction made one lap ahead, the
   before-race forecast, and the error per driver and tyre. These come from replaying every stored race lap by lap
   through the same predictor the live page uses.
 - **Accuracy**: how the error has moved race by race and season by season, error by tyre, the learning settings (they

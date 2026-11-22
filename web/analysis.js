@@ -24,6 +24,9 @@ const num = (n) => Number(n).toLocaleString();
 async function getJSON(url, opts) {
   const r = await fetch(url, opts);
   const body = await r.json().catch(() => ({}));
+  // an answer with no JSON body is the web server saying it has no such page: it is an older copy of the app, still
+  // running from before this feature existed (the page files are read fresh, the server's code only when it starts)
+  if (r.status === 404 && !body.error) throw new Error("This server is running an older version of the app that does not have this feature yet. Stop it (Ctrl+C in its terminal) and start it again with  python3 run.py.");
   if (!r.ok) throw new Error(body.error || `request failed (${r.status})`);
   return body;
 }

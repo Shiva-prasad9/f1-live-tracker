@@ -1,5 +1,5 @@
 "use strict";
-// Next race (forecast), Race review (predicted vs actual, lap by lap) and Accuracy (how we have done, tuning, updates).
+// Next race (forecast), Predicted vs actual (the race review, lap by lap) and Accuracy (how we have done, tuning, updates).
 // Uses the helpers of analysis.js ($, esc, getJSON, lapTime, compound, q) and tips.js (tipIcon).
 
 const loading = (msg) => `<div class="loading"><span class="spin"></span>${msg}</div>`;
@@ -111,7 +111,7 @@ function drawNext() {
     <h2>${esc(isNext ? up.name : d.meeting)}</h2>
     <div class="sub">${esc(d.circuit)}${date ? " · " + date : ""} · ${d.laps} laps · built from the ${d.last_year} race here and ${d.drivers.length} drivers</div>
     <div class="hnote">Predicted from earlier seasons only${tipIcon("forecast")}${pre ? `: expect about <b>${pre.toFixed(1)} s</b> per lap of error before the race` : ""}.
-      Once it starts, the model learns each driver${tipIcon("learning")} lap by lap${post ? ` and the error falls to about <b>${post.toFixed(1)} s</b>` : ""} (see <b>Race review</b>).</div>`;
+      Once it starts, the model learns each driver${tipIcon("learning")} lap by lap${post ? ` and the error falls to about <b>${post.toFixed(1)} s</b>` : ""} (see <b>Predicted vs actual</b>).</div>`;
   $("nx-sub").textContent = `${tyreName(d.plan[0])} to lap ${d.pit - 1}, stop, then ${tyreName(d.plan[1])} · track ${d.track_temp}°C assumed`;
   $("nx-chart").innerHTML = nextChart(d);
   const lead = d.drivers[0].avg;
