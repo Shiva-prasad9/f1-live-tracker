@@ -39,6 +39,17 @@
   body.fx-on #main { background: radial-gradient(ellipse at 50% 40%, #151a2b 0%, #0b0d14 75%); }
   #fxbtn { all: unset; cursor: pointer; padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px;
     color: var(--muted); } #fxbtn.on { color: #c77dff; box-shadow: 0 0 8px #c77dff55; }
+  /* --- lap time vs model prediction (tracker/analysis/live.py) --- */
+  .pacenote { margin: -4px 12px 8px; font-size: 11px; color: var(--muted); line-height: 1.35; display: none; }
+  .pacenote b { color: var(--text); font-weight: 600; }
+  #rows.pace .row, #outlist.pace .row { grid-template-columns: 22px 6px 44px minmax(0, 1fr) 40px 18px; column-gap: 4px; }
+  .row .dl { text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
+  .row .dl.fast { color: #3fe08a; } .row .dl.slow { color: #ff9a62; }
+  .row .dl.dim { opacity: .5; font-style: italic; }
+  .row .dl.flag { font-weight: 700; text-decoration: underline dotted; text-underline-offset: 3px; }
+  #pacebtn { all: unset; cursor: pointer; padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px;
+    color: var(--muted); display: none; } #pacebtn.on { color: #7fd0ff; box-shadow: 0 0 8px #7fd0ff44; }
+  #card .badge.off { background: #ff9a6222; color: #ff9a62; border-color: #ff9a6266; animation: none; }
   #analysisbtn { padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px; color: var(--muted);
     text-decoration: none; } #analysisbtn:hover { color: var(--text); }
   #status { position: absolute; top: 10px; right: 12px; display: flex; gap: 8px; align-items: center; }
@@ -47,7 +58,7 @@
   .pill.red { background: var(--red); font-weight: 700; }
   .pill.conn-bad { background: var(--red); }
   /* --- replay controls, hover card, toasts, tower effects --- */
-  #ctl { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: none; gap: 4px;
+  #ctl { position: absolute; top: 10px; left: 12px; display: none; gap: 4px;
     background: var(--panel); padding: 4px; border-radius: 12px; box-shadow: 0 2px 14px #0008; }
   #ctl button { all: unset; cursor: pointer; padding: 4px 9px; border-radius: 8px; color: var(--muted);
     font-weight: 600; font-size: 12px; transition: background .15s, color .15s; }
@@ -110,6 +121,7 @@
   #notice { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); display: none; max-width: 520px; z-index: 6;
     padding: 10px 14px; border-radius: 10px; background: #2a2418; border: 1px solid #f5c51855; color: #f5d675; text-align: center; }
   #tower .foot { color: #5f6472; font-size: 10px; line-height: 1.4; margin: 14px 12px 0; }
+  @media (max-width: 1150px) { #ctl { top: 46px; } }   /* the header pills need the top row */
   @media (max-width: 700px) {
     #ctl { top: 44px; left: 8px; right: 8px; transform: none; flex-wrap: wrap; justify-content: center; }
     #ctl button { padding: 4px 8px; }
@@ -125,6 +137,7 @@
   <div id="tower">
     <h1 id="title">F1 Live Tracker</h1>
     <div class="sub" id="subtitle">connecting…</div>
+    <div class="pacenote" id="pacenote"></div>
     <div id="rows"></div>
     <div id="outlist"></div>
     <div class="foot">Unofficial fan project, not associated in any way with the Formula 1 companies.</div>
@@ -141,6 +154,7 @@
     <div id="status">
       <span class="pill" id="lap"></span>
       <span class="pill" id="flag"></span>
+      <button id="pacebtn" title="Lap time against the model's prediction (D)">Δ pace</button>
       <a id="analysisbtn" href="/analysis" title="Lap dataset and analysis">Analysis</a>
       <button id="fxbtn" title="Background effects (B)">✦ FX</button>
       <span class="pill" id="conn">●</span>

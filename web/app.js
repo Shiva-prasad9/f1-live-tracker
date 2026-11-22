@@ -230,13 +230,15 @@ function showCard() {
     `<div class="kv">` +
     `<span>Position</span><span>P${c.pos ?? "–"}${c.lap ? ` · lap ${c.lap}` : ""}</span>` +
     `<span>Last lap</span><span class="${lf}">${fmtLap(c.last)}</span>` +
+    paceCardRows(c) +
     `<span>Best lap</span><span class="${c.fastest ? "purple" : ""}">${fmtLap(c.best)}</span>` +
     `<span>Gap</span><span>${esc(c.pos === 1 ? "Leader" : c.gap || "–")}</span>` +
     `<span>Interval</span><span>${esc(c.pos === 1 ? "–" : c.interval || "–")}</span>` +
     `<span>Tyre</span><span style="color:${tc}">${tl} · ${c.stops} stop${c.stops === 1 ? "" : "s"}</span>` +
     `<span>Status</span><span>${state}</span></div>` +
     (secs ? `<div class="secs">${secs}</div>` : "") +
-    (c.fastest ? `<div class="badge">⚡ FASTEST LAP OF THE RACE</div>` : "");
+    (c.fastest ? `<div class="badge">⚡ FASTEST LAP OF THE RACE</div>` : "") +
+    (paceOn && c.pace && c.pace.flag ? `<div class="badge off">${c.pace.flag === "slow" ? "▼ OFF PACE" : "▲ ABOVE PREDICTION"} · ${fmtDelta(c.pace.avg3)} over 3 laps</div>` : "");
   // position near the car (or the mouse), kept inside the map
   const sp = screenPos.get(num) || mouse || { x: 100, y: 100 };
   const W = canvas.clientWidth, H = canvas.clientHeight;
@@ -303,12 +305,71 @@ function updateTower(data) {
     if (lastFastest && window.FX) FX.pulse();
     lastFastest = f;
   }
-  el.innerHTML = live.map(row).join("");
-  out.innerHTML = gone.length ? `<div class="label">OUT</div>` + gone.map(row).join("") : "";
+  const showPace = paceActive(data);
+  el.classList.toggle("pace", showPace); out.classList.toggle("pace", showPace);
+  el.innerHTML = live.map((c) => row(c, showPace, data.pace)).join("");
+  out.innerHTML = gone.length ? `<div class="label">OUT</div>` + gone.map((c) => row(c, showPace, data.pace)).join("") : "";
   markTower();
 }
 
-function row(c) {
+// ---- lap time vs the model's prediction ---------------------------------------------------------
+let paceOn = true;
+try { paceOn = localStorage.getItem("paceOn") !== "0"; } catch (e) { /* private mode */ }
+const paceBtn = document.getElementById("pacebtn");
+const paceNote = document.getElementById("pacenote");
+const paceActive = (d) => !!(paceOn && d && d.pace && d.pace.state !== "wet");
+
+function fmtDelta(v) {
+  if (v == null || !isFinite(v)) return "";
+  return (v < 0 ? "−" : "+") + Math.abs(v).toFixed(2);
+}
+
+function paceCardRows(c) {
+  const p = c.pace;
+  if (!paceOn || !p || p.pred == null) return "";
+  const why = p.clean ? "" : ` <span class="muted">(${esc(p.reason || "not representative")})</span>`;
+  return `<span>Predicted</span><span>${fmtLap(p.pred)}</span>` +
+    `<span>vs prediction</span><span class="${p.delta <= -0.3 ? "green" : ""}">${fmtDelta(p.delta)} s${why}</span>` +
+    (p.avg3 != null ? `<span>Last 3 clean</span><span>${fmtDelta(p.avg3)} s</span>` : "");
+}
+
+function paceCell(c, pace) {
+  const p = c.pace;
+  if (!p || p.delta == null) return `<span class="dl"></span>`;
+  const cls = ["dl", p.delta <= -0.3 ? "fast" : p.delta >= 0.3 ? "slow" : "",
+    p.clean && pace.state === "ready" ? "" : "dim", p.flag ? "flag" : ""].filter(Boolean).join(" ");
+  const title = `${fmtLap(p.actual)} against a predicted ${fmtLap(p.pred)}` + (p.clean ? "" : ` · ${p.reason || "not representative"}`) +
+    (p.flag ? ` · last 3 clean laps ${fmtDelta(p.avg3)} s` : "");
+  return `<span class="${cls}" title="${esc(title)}">${fmtDelta(p.delta)}</span>`;
+}
+
+function updatePaceUi(d) {
+  const has = !!(d && d.pace);
+  paceBtn.style.display = has ? "inline-block" : "none";
+  paceBtn.classList.toggle("on", paceOn);
+  const p = d && d.pace;
+  let txt = "";
+  if (has && paceOn) {
+    const need = `${p.clean} of ${p.needed} clean laps`;
+    txt = p.state === "ready" ? `<b>Δ</b> = last lap minus the model's prediction, calibrated on this race. Faded: traffic, pit or safety-car lap.` +
+        (p.wet_seen ? " Less reliable: it has rained, and the track is still changing." : "")
+      : p.state === "estimate" ? `<b>Δ</b> is an estimate from past races (${need} so far); it sharpens once ${p.needed} clean laps are in.`
+      : p.state === "wet" ? `<b>Δ</b> paused: the model only knows dry running.`
+      : `<b>Δ</b> waiting for clean laps (${need}).`;
+  }
+  paceNote.style.display = txt ? "block" : "none";
+  if (paceNote.innerHTML !== txt) paceNote.innerHTML = txt;
+}
+
+function togglePace() {
+  paceOn = !paceOn;
+  try { localStorage.setItem("paceOn", paceOn ? "1" : "0"); } catch (e) { /* private mode */ }
+  if (latest) { updatePaceUi(latest); updateTower(latest); }
+}
+paceBtn.addEventListener("click", togglePace);
+window.addEventListener("keydown", (e) => { if ((e.key === "d" || e.key === "D") && !e.ctrlKey && !e.metaKey && !e.altKey) togglePace(); });
+
+function row(c, showPace, pace) {
   const [tl, tc] = TYRES[(c.tyre || "").toUpperCase()] || ["", "#666"];
   const gap = c.pos === 1 ? "Leader" : (c.gap || "");
   const fl = flash.get(c.num);
@@ -317,6 +378,7 @@ function row(c) {
   return `<div class="${cls}" data-num="${c.num}" style="--c:${c.color}"><span class="pos">${c.pos ?? ""}</span>` +
     `<span class="bar" style="background:${c.color}"></span><span class="code">${esc(c.code)}${c.fastest ? '<span class="fl">⚡</span>' : ""}</span>` +
     `<span class="gap">${c.mode === "out" ? (c.out || "OUT") : esc(gap)}</span>` +
+    (showPace ? paceCell(c, pace) : "") +
     `<span class="tyre" style="color:${tc}">${tl}</span></div>`;
 }
 
@@ -485,6 +547,7 @@ function frame(now) {
 }
 
 function clearTower() {
+  updatePaceUi(null);
   document.getElementById("rows").innerHTML = "";
   document.getElementById("outlist").innerHTML = "";
 }
@@ -517,6 +580,7 @@ function onFrame(data) {
     lastTowerUpdate = at;
     updateTower(data);
     updateHeader(data);
+    updatePaceUi(data);
   }
 }
 

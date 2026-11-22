@@ -75,6 +75,16 @@ def calendar_for(year: int) -> list[dict]:
     return out
 
 
+def _pace_factory(circuit_key, short_name, start, session_type):
+    """Predicted-vs-actual lap times need the lap dataset; the tracker works fine without them."""
+    try:
+        from .analysis import live
+        return live.factory_for(circuit_key, short_name, start, session_type)
+    except Exception as e:  # noqa: BLE001
+        log.info("lap predictions unavailable: %s", e)
+        return None
+
+
 # ---- replay hub -----------------------------------------------------------------------
 class ReplayHub:
     """lobby -> loading -> playing (or error); owns the engine and the virtual clock."""
@@ -93,6 +103,7 @@ class ReplayHub:
         self.vclock = 0.0
         self.last = time.monotonic()
         self._track = None
+        self.pace_factory = None   # predicted-vs-actual lap times for the loaded race (tracker/analysis/live.py)
 
     # -- loading
     def _blocking_load(self, spec: dict):
@@ -105,7 +116,8 @@ class ReplayHub:
             track = Track.load("interlagos")
             t_start = next((m[0] for m in msgs if m[1] == "SessionStatus" and (m[2] or {}).get("Status") == "Started"),
                            msgs[0][0])
-            return msgs, track, max(msgs[0][0], t_start), BUNDLED_LABEL
+            return (msgs, track, max(msgs[0][0], t_start), BUNDLED_LABEL,
+                    _pace_factory(14, "Interlagos", "2026-11-08T17:00:00+00:00", "Race"))
         key = int(spec["session_key"])
         sess = openf1.get("sessions", session_key=key)
         if not sess:
@@ -117,28 +129,31 @@ class ReplayHub:
         self.message = "Building the track map…"
         track = tracks_store.for_session(sess)
         label = f"{meeting} {sess.get('year', '')} · {sess.get('session_name', '')}"
-        return msgs, track, meta["t_start"] - 60, label
+        return (msgs, track, meta["t_start"] - 60, label,
+                _pace_factory(sess.get("circuit_key"), sess.get("circuit_short_name"), sess.get("date_start"),
+                              "Race" if sess.get("session_name") == "Race" else "Sprint"))
 
     async def load(self, spec: dict) -> None:
         self.state, self.message, self.engine = "loading", "Starting…", None
         loop = asyncio.get_running_loop()
         try:
-            msgs, track, start_t, label = await loop.run_in_executor(None, self._blocking_load, spec)
+            msgs, track, start_t, label, pace = await loop.run_in_executor(None, self._blocking_load, spec)
         except Exception as e:  # noqa: BLE001  (shown to the user)
             log.warning("replay load failed: %s", e)
             self.state, self.message = "error", str(e)
             return
-        self.set_content(Engine(track), msgs, start_t, label)
+        self.set_content(Engine(track), msgs, start_t, label, pace)
 
-    def set_content(self, engine: Engine, msgs: list[Message], start_t: float, label: str) -> None:
+    def set_content(self, engine: Engine, msgs: list[Message], start_t: float, label: str, pace_factory=None) -> None:
         self._track = engine.track
+        self.pace_factory = pace_factory
         self.msgs, self.start_t, self.label = msgs, start_t, label
         self.end_t = msgs[-1][0] if msgs else start_t
         self._begin()
         self.state = "playing"
 
     def _begin(self) -> None:
-        eng = Engine(self._track)
+        eng = Engine(self._track, self.pace_factory)
         i = 0
         while i < len(self.msgs) and (self.msgs[i][0] <= self.start_t or self.msgs[i][3]):
             t, topic, data, initial = self.msgs[i]
@@ -382,10 +397,9 @@ async def run_live(track_name: str | None, port: int) -> None:
     def now() -> float:
         return time.time() + (offset or 0.0)
 
-    def install(track: Track) -> None:
-        eng = Engine(track)
-        eng.state = state
-        eng.est.state = state
+    def install(track: Track, pace=None) -> None:
+        eng = Engine(track, pace)
+        eng.attach_state(state)
         ref["engine"], ref["notice"] = eng, ""
         eng.start(now())
         info = eng.snapshot()
@@ -404,7 +418,14 @@ async def run_live(track_name: str | None, port: int) -> None:
             ref["notice"] = (f"No track map for {short or key} yet: {e} "
                              "Start live mode before the session begins, or try the replay.")
             return
-        install(track)
+        info = state.topics.get("SessionInfo")
+        try:
+            from .analysis import live
+            pace = await loop.run_in_executor(None, live.factory_for_info, info)
+        except Exception as e:  # noqa: BLE001
+            log.info("lap predictions unavailable: %s", e)
+            pace = None
+        install(track, pace)
 
     if track_name:
         install(Track.load(track_name))

@@ -121,7 +121,8 @@ def load_session(sess: dict, event: str, latency: float = 1.0, jitter: float = 0
         app[n] = {"GridPos": str(gp), "Stints": []}
     info = {"Type": sess.get("session_type", "Race") if sess.get("session_name") in ("Race", "Sprint") else
             sess.get("session_type"), "Name": sess.get("session_name"),
-            "Meeting": {"Name": event, "Circuit": {"ShortName": sess.get("circuit_short_name")}}}
+            "Key": sess.get("session_key"), "StartDate": sess.get("date_start"),
+            "Meeting": {"Name": event, "Circuit": {"Key": sess.get("circuit_key"), "ShortName": sess.get("circuit_short_name")}}}
     if sess.get("session_name") == "Sprint":
         info["Type"] = "Race"
     msgs += [(t0, "SessionInfo", info, True), (t0, "DriverList", dl, True),
@@ -148,6 +149,7 @@ def load_session(sess: dict, event: str, latency: float = 1.0, jitter: float = 0
 
     # ---- laps -> sector values and lap counts
     last_lap_end: dict[int, float] = {}
+    first_end: dict[int, float] = {}   # lap number -> when the first car finished it (drives the lap counter)
     for car, ls in by_car.items():
         for n in sorted(ls):
             lp = ls[n]
@@ -167,8 +169,17 @@ def load_session(sess: dict, event: str, latency: float = 1.0, jitter: float = 0
                     delta["Sectors"] = {"2": {"Value": _fmt(s3)}}
                 td(end + lat(), car, delta)
                 last_lap_end[car] = max(last_lap_end.get(car, 0), end)
+                first_end[n] = min(first_end.get(n, end), end)
             elif n + 1 in ls and ls[n + 1].get("date_start"):
                 td(_ts(ls[n + 1]["date_start"]) + lat(), car, {"NumberOfLaps": n})
+
+    # ---- lap counter, as the live LapCount topic (the leader's current lap and the race length)
+    total = max((lp["lap_number"] for lp in laps), default=0)
+    if total:
+        msgs.append((t0, "LapCount", {"CurrentLap": 1, "TotalLaps": total}, True))
+        for n, end in sorted(first_end.items()):
+            if n < total:
+                msgs.append((end + lat(), "LapCount", {"CurrentLap": n + 1}, False))
 
     # ---- position / gaps
     for p in positions:

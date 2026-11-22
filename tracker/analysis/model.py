@@ -97,15 +97,20 @@ class PaceModel:
         except ValueError:
             return 0.0
 
-    def predict(self, base_log: float, driver: str, circuit_key: int, compound: str, tyre_age: float,
-                lap_frac: float, track_temp: float = TEMP_REF) -> float:
-        """Predicted lap time (s) for one car in one state."""
+    def effect(self, driver: str, circuit_key: int | None, compound: str, tyre_age: float, lap_frac: float,
+               track_temp: float = TEMP_REF) -> float:
+        """x . beta for one car in one state: log lap time relative to the race level."""
         f = self.f
         circ = f.circuits.index(circuit_key) if circuit_key in f.circuits else -1
         drv = f.drivers.index(driver) if driver in f.drivers else -1
         x = design(np.array([COMPOUNDS.index(compound)]), np.array([float(tyre_age)]), np.array([lap_frac]),
                    np.array([track_temp]), np.array([circ]), np.array([drv]), len(f.circuits), len(f.drivers))
-        return float(np.exp(base_log + (x @ self.beta)[0]))
+        return float((x @ self.beta)[0])
+
+    def predict(self, base_log: float, driver: str, circuit_key: int, compound: str, tyre_age: float,
+                lap_frac: float, track_temp: float = TEMP_REF) -> float:
+        """Predicted lap time (s) for one car in one state."""
+        return float(np.exp(base_log + self.effect(driver, circuit_key, compound, tyre_age, lap_frac, track_temp)))
 
     @staticmethod
     def calibrate(base_log: float, log_times: np.ndarray, effects: np.ndarray) -> float:

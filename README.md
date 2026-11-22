@@ -49,7 +49,7 @@ In the page:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt      # adds pytest + matplotlib
-pytest                                   # 58 tests
+pytest                                   # 73 tests
 
 python -m tracker live                                   # same as run.py live
 python -m tracker serve                                  # same as run.py replay (race picker in the browser)
@@ -88,6 +88,22 @@ ranking. The report is cached in `data/analysis/model_report.json` and rebuilt w
 
 Live mode saves every raw feed message to `recordings/<date>.jsonl` (git-ignored); replay it with
 `python -m tracker replay --file recordings/<date>.jsonl`. `replays/` holds the bundled recording.
+
+### Lap time vs prediction (Δ pace)
+
+In live mode and in replays of races, the timing tower shows a **Δ** column: each car's last lap minus what the
+pace model predicts for that car on its tyre, tyre age, fuel load and track temperature. Negative (green) is
+quicker than predicted, positive (orange) slower; laps in traffic, in the pits or under a safety car are faded, and
+hovering a car shows the predicted time and its last three representative laps (an "Off pace" badge appears when
+those average 0.8 s off). Toggle it with the **Δ pace** button or the `D` key. It needs only what the free live feed
+carries (lap times, intervals, tyres, weather), never car telemetry, and works from the dataset above (run
+`analysis-ingest` once; without it the column simply does not appear).
+
+How it behaves: before the race the level comes from past races at the circuit and is labelled an *estimate*
+(it can be seconds off); after 10 representative laps it is calibrated on the race itself, and replays of a past
+race only learn from races before it. Wet running pauses it, and it stays paused after rain until a full window of
+dry laps has been driven, because the track keeps changing. On real races the live path matched the offline lap
+table on 98% of laps and was about 0.5 to 0.7 s off on representative laps once calibrated.
 
 ## Race-day checklist (São Paulo GP)
 

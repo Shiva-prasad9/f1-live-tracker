@@ -11,22 +11,37 @@ log = logging.getLogger(__name__)
 
 
 class Engine:
-    def __init__(self, track: Track):
+    def __init__(self, track: Track, pace_factory=None):
         self.track = track
         self.state = SessionState()
         self.est = Estimator(track=track, state=self.state)
         self.initialised = False
         self.best: dict[str, float] = {}   # personal best lap seen per car (s)
+        # predicted-vs-actual lap times (tracker/analysis/live.py); None when there is nothing to predict with
+        self.pace = pace_factory(self.state) if pace_factory else None
+
+    def attach_state(self, state: SessionState) -> None:
+        """Use a state shared with the live feed (it already holds what arrived before this engine existed)."""
+        self.state = state
+        self.est.state = state
+        if self.pace is not None:
+            self.pace.state = state
+            self.pace.sync()
 
     def ingest(self, t: float, topic: str, data, initial: bool = False) -> None:
         if initial:
             self.state.load_initial(topic, data)
+            if self.pace is not None:
+                self.pace.observe_initial(topic)
             return
         if self.initialised:
             self.est.advance(max(t, self.est.t or t))
-        for ev in self.state.apply(topic, data, t):
+        events = self.state.apply(topic, data, t)
+        for ev in events:
             if self.initialised:
                 self.est.handle(ev)
+        if self.pace is not None:
+            self.pace.observe(t, topic, data, events)
 
     def start(self, t: float) -> None:
         """Initialise car placement from current state at time t."""
@@ -91,7 +106,12 @@ class Engine:
         lc = self.state.topics.get("LapCount") or {}
         cars = self.est.snapshot() if self.initialised else []
         fastest = self._details(cars) if cars else None
+        pace = self.pace.snapshot() if self.pace is not None else None
+        if pace:
+            for c in cars:
+                c["pace"] = pace["cars"].get(c["num"])
         return {
+            "pace": {k: v for k, v in pace.items() if k != "cars"} if pace else None,
             "t": self.est.t,
             "session": (self.state.topics.get("SessionInfo") or {}).get("Name", ""),
             "meeting": ((self.state.topics.get("SessionInfo") or {}).get("Meeting") or {}).get("Name", ""),
