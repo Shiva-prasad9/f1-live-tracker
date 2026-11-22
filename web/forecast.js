@@ -113,7 +113,9 @@ function drawNext() {
     <div class="hnote">Predicted from earlier seasons only${tipIcon("forecast")}${pre ? `: expect about <b>${pre.toFixed(1)} s</b> per lap of error before the race` : ""}.
       Once it starts, the model learns each driver${tipIcon("learning")} lap by lap${post ? ` and the error falls to about <b>${post.toFixed(1)} s</b>` : ""} (see <b>Predicted vs actual</b>).</div>`;
   $("nx-sub").textContent = `${tyreName(d.plan[0])} to lap ${d.pit - 1}, stop, then ${tyreName(d.plan[1])} · track ${d.track_temp}°C assumed`;
-  $("nx-chart").innerHTML = nextChart(d);
+  const nc = nextChart(d);
+  $("nx-chart").innerHTML = nc.html;
+  chartHover($("nx-chart").querySelector("svg"), nc.hover);
   const lead = d.drivers[0].avg;
   $("nx-table").innerHTML = `<table><thead><tr><th class="n">#</th><th>Driver</th><th class="sm-hide">Team</th>
     <th class="n">Race average${tipIcon("plan")}</th><th class="n">Gap</th>
@@ -133,20 +135,26 @@ function nextChart(d) {
   const sel = d.drivers.find((x) => x.driver === N.driver);
   const pts = (x) => x.laps.map((v, i) => (i === 0 ? null : { lap: i + 1, v }));
   const others = d.drivers.filter((x) => x !== sel).map((x) => runsOf(pts(x)).map((r) => poly(r, X, Y, "#5b6275", 1, "")).join("")).join("");
-  // the chosen driver: one colour per tyre
-  const runs = runsOf(pts(sel));
-  const col = (i) => tyreCol(i === 0 ? d.plan[0] : d.plan[1]);
-  const line = runs.map((r, i) => poly(r, X, Y, col(i), 2.6, "")).join("");
-  const dots = pts(sel).filter(Boolean).filter((p) => p.v != null).map((p) =>
-    `<circle cx="${X(p.lap).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="5" fill="transparent"><title>${esc(`${sel.driver} lap ${p.lap}: ${lapTime(p.v)} (${p.lap < d.pit ? tyreName(d.plan[0]) : tyreName(d.plan[1])})`)}</title></circle>`).join("");
+  const col = (i) => tyreCol(i === 0 ? d.plan[0] : d.plan[1]);              // the chosen driver: one colour per tyre
+  const line = runsOf(pts(sel)).map((r, i) => poly(r, X, Y, col(i), 2.6, "")).join("");
   const xt = []; for (let n = 10; n <= d.laps; n += 10) xt.push(n);
   const stop = `<line x1="${X(d.pit).toFixed(1)}" x2="${X(d.pit).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="#7fb4ff" stroke-dasharray="3 4" stroke-opacity=".5"/><text x="${X(d.pit) + 4}" y="${T + 11}" style="fill:#7fb4ff">stop</text>`;
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" style="--fs:${fs}px" role="img" aria-label="Predicted lap times by lap for ${esc(sel.driver)} and the other drivers">
+  const groups = [];                                                      // hover: one card per lap
+  for (let n = 2; n <= d.laps; n++) {
+    const v = sel.laps[n - 1], first = n < d.pit, comp = first ? d.plan[0] : d.plan[1], age = first ? n - 1 : n - (d.pit + 1);
+    if (v == null) { groups.push({ x: X(n), html: `<div class="h">Lap ${n}</div><div class="m">${n === d.pit ? "In-lap" : "Out-lap"}: not predicted, it includes the stop</div>`, marks: [] }); continue; }
+    const field = d.drivers.map((x) => [x.driver, x.laps[n - 1]]).filter(([, t]) => t != null).sort((a, b) => a[1] - b[1]);
+    groups.push({ x: X(n), marks: [{ x: X(n), y: Y(v), color: col(first ? 0 : 1) }], html:
+      `<div class="h">Lap ${n} · ${esc(sel.driver)}</div>` + hrow("Predicted lap time", `<b>${lapTime(v)}</b>`, tyreCol(comp)) +
+      hrow("Tyre", `${tyreName(comp)}, ${age} laps old`) + hrow("Fastest predicted", `${esc(field[0][0])} ${lapTime(field[0][1])}`) +
+      hrow("Slowest predicted", `${esc(field.at(-1)[0])} ${lapTime(field.at(-1)[1])}`) });
+  }
+  const html = `<svg class="chart" viewBox="0 0 ${W} ${H}" style="--fs:${fs}px" role="img" aria-label="Predicted lap times by lap for ${esc(sel.driver)} and the other drivers">
     ${grid}${xt.map((n) => `<text x="${X(n).toFixed(1)}" y="${H - 12}" text-anchor="middle">${n}</text>`).join("")}<text x="${(L + W - R) / 2}" y="${H}" text-anchor="middle">Lap</text>
-    ${others}${stop}${line}${dots}</svg>
-    <div class="legend"><span><i class="dot" style="background:${tyreCol(d.plan[0])}"></i>${esc(sel.driver)} on ${tyreName(d.plan[0])}</span>
-      <span><i class="dot" style="background:${tyreCol(d.plan[1])}"></i>on ${tyreName(d.plan[1])}</span><span><i class="dot" style="background:#5b6275"></i>Other drivers</span>
-      <span class="muted">The line breaks at the stop: the in-lap and out-lap are not predicted.</span></div>`;
+    ${others}${stop}${line}</svg>
+    ${lgGroup("Predicted", [lgLine(tyreCol(d.plan[0]), "", `${esc(sel.driver)} on ${tyreName(d.plan[0])}`, 2.6), lgLine(tyreCol(d.plan[1]), "", `${esc(sel.driver)} on ${tyreName(d.plan[1])}`, 2.6), lgLine("#5b6275", "", "Other drivers", 1.4)])}
+    <div class="lg"><span>Move over the chart to see the values. The line breaks at the stop: the in-lap and out-lap are not predicted. There are no actual lap times yet: the race has not been run.</span></div>`;
+  return { html, hover: { groups, mode: "x", top: T, bottom: H - B } };
 }
 
 // =====================================================================================================
@@ -208,7 +216,9 @@ function drawReview() {
   const me = d.drivers.find((x) => x.driver === R_.driver);
   $("rv-title").textContent = `${r.name} ${r.year}: ${R_.driver}`;
   $("rv-sub").textContent = me ? `average error ${err2(me.adaptive)} over ${me.n} representative laps` : "";
-  $("rv-chart").innerHTML = reviewChart(d);
+  const rc = reviewChart(d);
+  $("rv-chart").innerHTML = rc.html;
+  chartHover($("rv-chart").querySelector("svg"), rc.hover);
   const tyre = me ? Object.entries(me.tyres).map(([c, v]) => `${tyreName(c)} ${err2(v.adaptive)} (${v.n} laps)`).join(" · ") : "";
   $("rv-driverline").innerHTML = me ? `${esc(R_.driver)}: ${err2(me.adaptive)} with learning, ${err2(me.static)} without, ${err2(me.pre)} before the race. By tyre: ${tyre || "–"}. Bias${tipIcon("bias")} ${sgn(me.bias)}.` : "";
   $("rv-table").innerHTML = `<table><thead><tr><th>Driver</th><th class="sm-hide">Team</th><th class="n">Laps</th><th class="n">Before race${tipIcon("model_pre")}</th>
@@ -219,9 +229,11 @@ function drawReview() {
   $("rv-table").querySelectorAll("tr.pickd").forEach((tr) => tr.addEventListener("click", () => { R_.driver = tr.dataset.d; $("rv-driver").value = R_.driver; drawReview(); }));
 }
 
+const WHY = { lap1: "first lap", pit: "pit stop", neutralised: "safety car or flag", traffic: "in traffic", slow: "slow lap", wet: "wet", tyre: "tyre unknown", laps: "race length unknown" };
+
 function reviewChart(d) {
   const mine = d.laps.filter((l) => l[0] === R_.driver);        // [driver, lap, comp, age, clean, reason, actual, pre, static, adaptive]
-  if (mine.length < 5) return `<div class="empty">Too few laps for this driver.</div>`;
+  if (mine.length < 5) return { html: `<div class="empty">Too few laps for this driver.</div>`, hover: null };
   const { W, H, L, fs } = dims(960, small() ? 340 : 360), R = 14, T = 12, B = 34;
   const isPit = (l) => l[5] === "pit";
   const ok = mine.filter((l) => !isPit(l));
@@ -233,20 +245,42 @@ function reviewChart(d) {
   const lines = (R_.show.pre ? runsOf(series(7)).map((r) => poly(r, X, Y, "#8b8f98", 1.4, "5 4")).join("") : "") +
     (R_.show.static ? runsOf(series(8)).map((r) => poly(r, X, Y, "#9a7fd0", 1.4, "2 3")).join("") : "") +
     runsOf(series(9)).map((r) => poly(r, X, Y, "#7fb4ff", 2.2, "")).join("");
+  let off = 0;
   const dots = ok.map((l) => {
-    const c = tyreCol(l[2] || "");
-    const tip = `lap ${l[1]}: ${lapTime(l[6])}${l[9] != null ? `, predicted ${lapTime(l[9])} (${sgn(l[6] - l[9])})` : ""} · ${l[2] ? tyreName(l[2]) + ", " + l[3] + " laps old" : "tyre unknown"}${l[4] ? "" : " · not representative"}`;
-    return l[4] ? `<circle cx="${X(l[1]).toFixed(1)}" cy="${Y(l[6]).toFixed(1)}" r="3.4" fill="${c}"><title>${esc(tip)}</title></circle>`
-      : `<circle cx="${X(l[1]).toFixed(1)}" cy="${Y(l[6]).toFixed(1)}" r="2.8" fill="none" stroke="${c}" stroke-opacity=".6" stroke-width="1.3"><title>${esc(tip)}</title></circle>`;
+    const c = tyreCol(l[2] || ""), x = X(l[1]).toFixed(1);
+    if (l[6] > hi || l[6] < lo) {                                  // off the scale: a triangle on the edge instead of a dot that looks like data
+      off++;
+      return l[6] > hi ? `<path d="M${x} ${T + 1}l5 8.5h-10z" fill="${c}" fill-opacity=".8"/>` : `<path d="M${x} ${H - B - 1}l5 -8.5h-10z" fill="${c}" fill-opacity=".8"/>`;
+    }
+    return l[4] ? `<circle cx="${x}" cy="${Y(l[6]).toFixed(1)}" r="3.6" fill="${c}"/>`
+      : `<circle cx="${x}" cy="${Y(l[6]).toFixed(1)}" r="3" fill="none" stroke="${c}" stroke-opacity=".85" stroke-width="1.5"/>`;
   }).join("");
   const xt = []; for (let n = Math.ceil(minLap / 10) * 10; n <= maxLap; n += 10) xt.push(n);
   const pits = mine.filter(isPit).map((l) => `<line x1="${X(l[1]).toFixed(1)}" x2="${X(l[1]).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="#2f3442" stroke-dasharray="2 4"/>`).join("");
   const tyres = [...new Set(ok.map((l) => l[2]).filter(Boolean))];
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" style="--fs:${fs}px" role="img" aria-label="Actual and predicted lap times of ${esc(R_.driver)}">
+  const groups = mine.map((l) => {                                // hover: one card per lap
+    const c = tyreCol(l[2] || ""), pit = isPit(l), pred = pit ? null : l[9];
+    const marks = [];
+    if (!pit) marks.push({ x: X(l[1]), y: Y(l[6]), color: c });
+    if (pred != null) marks.push({ x: X(l[1]), y: Y(pred), color: "#7fb4ff" });
+    const status = pit ? "Pit lap: it includes the stop, so it is not predicted" : l[4] ? "Representative lap" : `Not representative: ${WHY[l[5]] || l[5] || "excluded"}`;
+    return { x: X(l[1]), marks, html: `<div class="h">Lap ${l[1]} · ${esc(R_.driver)}</div>` +
+      hrow("Actual lap time", `<b>${lapTime(l[6])}</b>`, c) +
+      (pred != null ? hrow("Predicted (with learning)", `<b>${lapTime(pred)}</b>`, "#7fb4ff") + hrow("Actual − predicted", `<b>${sgn(l[6] - pred)}</b>`) : "") +
+      (!pit && R_.show.pre && l[7] != null ? hrow("Before the race", lapTime(l[7]), "#8b8f98") : "") +
+      (!pit && R_.show.static && l[8] != null ? hrow("Without learning", lapTime(l[8]), "#9a7fd0") : "") +
+      `<div class="m">${l[2] ? tyreName(l[2]) + ", " + l[3] + " laps old" : "tyre unknown"} · ${status}</div>` };
+  });
+  const html = `<svg class="chart" viewBox="0 0 ${W} ${H}" style="--fs:${fs}px" role="img" aria-label="Actual and predicted lap times of ${esc(R_.driver)}">
     ${grid}${xt.map((n) => `<text x="${X(n).toFixed(1)}" y="${H - 12}" text-anchor="middle">${n}</text>`).join("")}<text x="${(L + W - R) / 2}" y="${H}" text-anchor="middle">Lap</text>
     ${pits}${lines}${dots}</svg>
-    <div class="legend"><span style="color:#7fb4ff">━ Predicted one lap ahead, with learning${tipIcon("one_ahead")}</span>${R_.show.pre ? `<span style="color:#8b8f98">┅ Before the race</span>` : ""}${R_.show.static ? `<span style="color:#9a7fd0">┈ Without learning</span>` : ""}
-      ${tyres.map((c) => `<span><i class="dot" style="background:${tyreCol(c)}"></i>${tyreName(c)}</span>`).join("")}<span><i class="hollow"></i>Not representative (traffic, safety car…)</span><span class="muted">Dotted verticals: pit stops</span></div>`;
+    ${lgGroup("Actual lap time", [lgDot("#c3c7d0", false, "Representative lap"), lgDot("#c3c7d0", true, "Not representative: traffic, safety car, slow lap" + tipIcon("representative")),
+      ...(off ? [lgTri("#c3c7d0", `Off the scale (${off}): hover for the time`)] : [])])}
+    ${lgGroup("Tyre", tyres.map((c) => lgDot(tyreCol(c), false, tyreName(c))))}
+    ${lgGroup("Predicted", [lgLine("#7fb4ff", "", "One lap ahead, with learning" + tipIcon("one_ahead"), 2.4), ...(R_.show.pre ? [lgLine("#8b8f98", "5 4", "Before the race", 1.6)] : []),
+      ...(R_.show.static ? [lgLine("#9a7fd0", "2 3", "Without learning", 1.6)] : [])])}
+    <div class="lg"><span>Move over the chart to see the values. Dotted vertical lines are pit stops.</span></div>`;
+  return { html, hover: { groups, mode: "x", top: T, bottom: H - B } };
 }
 
 // =====================================================================================================
@@ -279,7 +313,9 @@ function drawAcc() {
       <div class="card"><div class="cardtitle"><b>Learning settings${tipIcon("retune")}</b></div><div id="acc-tune"></div></div>
     </div>
     <div id="acc-update" style="margin-top:12px"></div>`;
-  $("acc-trend").innerHTML = trendChart(a);
+  const tc = trendChart(a);
+  $("acc-trend").innerHTML = tc.html;
+  chartHover($("acc-trend").querySelector("svg"), tc.hover);
   $("acc-tyres").innerHTML = `<table><thead><tr><th>Tyre</th><th class="n sm-hide">Laps</th><th class="n sm-hide">Before race</th><th class="n">With learning</th><th class="n">Bias${tipIcon("bias")}</th></tr></thead><tbody>` +
     a.tyres.map((t) => `<tr><td><i class="dot" style="background:${tyreCol(t.comp)}"></i>${tyreName(t.comp)}</td><td class="n muted sm-hide">${num(t.n)}</td><td class="n muted sm-hide">${err2(t.pre)}</td>
       <td class="n"><b>${err2(t.adaptive)}</b></td><td class="n muted">${sgn(t.bias)}</td></tr>`).join("") + `</tbody></table>
@@ -289,7 +325,7 @@ function drawAcc() {
 
 function trendChart(a) {
   const rs = a.races;
-  const { W, H, L, fs } = dims(960, small() ? 300 : 300), R = 14, T = 12, B = 38;
+  const { W, H, L, fs } = dims(960, 300), R = 14, T = 12, B = 38;
   const vals = rs.flatMap((r) => [r.adaptive, r.static, r.pre]).filter((v) => v != null);
   const hi = Math.ceil(Math.min(Math.max(...vals), 3) * 2) / 2;
   const X = (i) => L + (i / Math.max(1, rs.length - 1)) * (W - L - R), Y = (v) => T + (1 - Math.min(hi, v) / hi) * (H - T - B);
@@ -297,14 +333,19 @@ function trendChart(a) {
   const series = (k, col, w, dash, r) => {
     const pts = rs.map((x, i) => [i, x[k]]).filter(([, v]) => v != null);
     return `<polyline fill="none" stroke="${col}" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ""} stroke-linejoin="round" points="${pts.map(([i, v]) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")}"/>` +
-      pts.map(([i, v]) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${r}" fill="${col}"><title>${esc(`${rs[i].year} ${rs[i].name}: ${v.toFixed(2)} s`)}</title></circle>`).join("");
+      pts.map(([i, v]) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${r}" fill="${col}"/>`).join("");
   };
   const seps = []; rs.forEach((r, i) => { if (i && r.year !== rs[i - 1].year) seps.push(i); });
   const years = [...new Set(rs.map((r) => r.year))].map((y) => { const idx = rs.map((r, i) => (r.year === y ? i : -1)).filter((i) => i >= 0); return `<text x="${((X(idx[0]) + X(idx.at(-1))) / 2).toFixed(1)}" y="${H - 14}" text-anchor="middle">${y}</text>`; }).join("");
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" style="--fs:${fs}px" role="img" aria-label="One-lap-ahead error of every race">
+  const groups = rs.map((r, i) => ({ x: X(i), marks: ["adaptive", "static", "pre"].filter((k) => r[k] != null).map((k) => ({ x: X(i), y: Y(r[k]), color: { adaptive: "#7fb4ff", static: "#9a7fd0", pre: "#8b8f98" }[k] })),
+    html: `<div class="h">${r.year} ${esc(r.name)}</div>` + hrow("With learning", `<b>${err2(r.adaptive)}</b>`, "#7fb4ff") + hrow("Without learning", err2(r.static), "#9a7fd0") +
+      (r.pre != null ? hrow("Before the race", err2(r.pre), "#8b8f98") : `<div class="m">No before-race forecast: no earlier race at this circuit</div>`) + `<div class="m">${r.n} representative laps</div>` }));
+  const html = `<svg class="chart" viewBox="0 0 ${W} ${H}" style="--fs:${fs}px" role="img" aria-label="One-lap-ahead error of every race">
     ${grid}${seps.map((i) => `<line x1="${((X(i) + X(i - 1)) / 2).toFixed(1)}" x2="${((X(i) + X(i - 1)) / 2).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="#343947" stroke-dasharray="3 4"/>`).join("")}${years}
     ${series("pre", "#8b8f98", 1.4, "5 4", 2.2)}${series("static", "#9a7fd0", 1.4, "2 3", 2.2)}${series("adaptive", "#7fb4ff", 2.4, "", 3)}</svg>
-    <div class="legend"><span style="color:#7fb4ff">━ With learning, one lap ahead${tipIcon("one_ahead")}</span><span style="color:#9a7fd0">┈ Model without learning${tipIcon("model_only")}</span><span style="color:#8b8f98">┅ Before the race${tipIcon("model_pre")}</span><span class="muted">Hover a dot for the race.</span></div>`;
+    ${lgGroup("Average error of each race", [lgLine("#7fb4ff", "", "With learning, one lap ahead" + tipIcon("one_ahead"), 2.4), lgLine("#9a7fd0", "2 3", "Without learning" + tipIcon("model_only"), 1.6), lgLine("#8b8f98", "5 4", "Before the race" + tipIcon("model_pre"), 1.6)])}
+    <div class="lg"><span>Move over the chart to see each race. Every point is the average of that race's representative laps.</span></div>`;
+  return { html, hover: { groups, mode: "x", top: T, bottom: H - B, maxDist: 30 } };
 }
 
 function drawTune() {

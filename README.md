@@ -49,7 +49,7 @@ In the page:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt      # adds pytest + matplotlib
-pytest                                   # 111 tests
+pytest                                   # 114 tests
 
 python -m tracker live                                   # same as run.py live
 python -m tracker serve                                  # same as run.py replay (race picker in the browser)
@@ -81,6 +81,9 @@ time from earlier seasons, learn from the race as it happens, then check how clo
 - **Predicted vs actual**: pick any past race and driver: actual lap times against the prediction made one lap ahead, the
   before-race forecast, and the error per driver and tyre. These come from replaying every stored race lap by lap
   through the same predictor the live page uses.
+- **Every chart** shows its values as you move over it (not only over the dots: the card follows the lap under the
+  pointer, on a phone a tap), and every legend names what is *Actual* (solid dot = representative lap, hollow dot = not
+  representative: traffic, pit stop, safety car, slow lap; ▲ = off the scale) and what is *Predicted*.
 - **Accuracy**: how the error has moved race by race and season by season, error by tyre, the learning settings (they
   can be re-tuned on past races, never on the latest season) and the automatic update.
 - **Learning from new data**: while the server runs it checks every 6 hours for newly finished races, downloads them

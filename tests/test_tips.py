@@ -62,3 +62,35 @@ def test_tips_script_is_loaded_before_the_scripts_that_use_it():
     for page, script in (("index.html", "app.js"), ("analysis.html", "analysis.js")):
         html = (WEB / page).read_text()
         assert html.index("/static/tips.js") < html.index(f"/static/{script}"), page
+
+
+# ---- chart hover cards and legends --------------------------------------------------------------------
+HELPERS = {"chartHover", "hrow", "lgDot", "lgTri", "lgLine", "lgGroup"}
+
+
+def test_chart_helpers_are_defined_in_the_shared_script_and_only_those_are_used():
+    defined = set(re.findall(r"window\.(\w+)\s*=", TIPS))
+    assert HELPERS <= defined
+    for f in ("app.js", "analysis.js", "forecast.js"):
+        text = (WEB / f).read_text()
+        used = set(re.findall(r"\b(chartHover|hrow|lg[A-Z]\w*)\(", text))
+        assert used and used <= defined, (f, used - defined)
+
+
+def test_charts_use_the_instant_hover_card_not_slow_browser_tooltips():
+    # a native <title> would show a second, delayed tooltip on top of the hover card
+    for f in ("app.js", "analysis.js", "forecast.js"):
+        assert "<title>" not in (WEB / f).read_text(), f
+
+
+def test_every_chart_that_is_drawn_gets_hover_and_a_legend_in_groups():
+    for f, charts in (("forecast.js", ["nextChart", "reviewChart", "trendChart"]), ("analysis.js", ["chart", "scatterSvg", "lapsSvg"]), ("app.js", ["drawPaceChart"])):
+        text = (WEB / f).read_text()
+        for name in charts:
+            body = text[text.index(f"function {name}("):]
+            body = body[:body.index("\nfunction ", 10)] if "\nfunction " in body[10:] else body
+            assert "lgGroup(" in body, f"{f}:{name} has no grouped legend"
+            assert "hover" in body or "chartHover(" in body, f"{f}:{name} has no hover"
+    legend_text = (WEB / "forecast.js").read_text() + (WEB / "analysis.js").read_text()
+    assert 'lgGroup("Actual lap time"' in legend_text and 'lgGroup("Predicted"' in legend_text    # actual and predicted are named
+    assert "Representative lap" in legend_text and "Not representative" in legend_text           # solid and hollow dots are explained

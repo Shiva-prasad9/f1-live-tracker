@@ -102,6 +102,80 @@ const tipIcon = (key) => !TIPS[key] ? (console.warn("tipIcon: no glossary entry 
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
   window.addEventListener("scroll", hide, true);
 
+  // ---- chart hover (shared by every chart on both pages) and legend pieces ----------------------------------
+  const hcss = document.createElement("style");
+  hcss.textContent = `
+    #ctip { position: fixed; z-index: 999; min-width: 150px; max-width: 300px; padding: 9px 11px; border-radius: 10px; background: #232833;
+      border: 1px solid #3a4152; box-shadow: 0 8px 26px #000a; color: #e8e8ea; font: 12.5px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      pointer-events: none; opacity: 0; transition: opacity .06s; font-variant-numeric: tabular-nums; }
+    #ctip.show { opacity: 1; } #ctip .h { font-weight: 700; color: #fff; margin-bottom: 3px; }
+    #ctip .r { display: flex; justify-content: space-between; gap: 14px; } #ctip .r span:first-child { color: #9aa0ad; }
+    #ctip .m { color: #9aa0ad; font-size: 11.5px; margin-top: 3px; } #ctip i.s { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+    svg.hoverable { touch-action: pan-y; cursor: crosshair; }
+    .lg { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 6px; font-size: 12.5px; color: #9aa0ad; }
+    .lg .gh { color: #e8e8ea; font-weight: 700; margin-right: -4px; } .lg .it { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .lg svg { flex: none; }`;
+  document.head.appendChild(hcss);
+  const ctip = document.createElement("div");
+  ctip.id = "ctip"; ctip.setAttribute("role", "tooltip");
+  document.body.appendChild(ctip);
+  const hideC = () => ctip.classList.remove("show");
+  document.addEventListener("click", (e) => { if (!(e.target.closest && e.target.closest("svg.hoverable"))) hideC(); }, true);
+  window.addEventListener("scroll", hideC, true);
+
+  // chartHover(svg, {groups, mode, maxDist, top, bottom}): move over a chart and see its values.
+  //   groups: [{x, y, html, marks: [{x, y, color}]}] in the svg's own coordinates
+  //   mode "x"    the group nearest in x (line charts: any point of the line works, not just the dots)
+  //   mode "near" the group nearest in x and y within maxDist (scatter plots)
+  window.chartHover = function (svg, spec) {
+    if (!svg || !spec || !spec.groups || !spec.groups.length) return;
+    svg.classList.add("hoverable");
+    const NS = "http://www.w3.org/2000/svg", vb = svg.viewBox.baseVal;
+    const top = spec.top ?? vb.y, bottom = spec.bottom ?? vb.y + vb.height;
+    const layer = document.createElementNS(NS, "g");
+    layer.setAttribute("pointer-events", "none");
+    svg.appendChild(layer);
+    const toSvg = (e) => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
+    const clear = () => { layer.replaceChildren(); hideC(); };
+    function move(e) {
+      const p = toSvg(e), near = spec.mode === "near", maxD = spec.maxDist ?? (near ? 16 : 40);
+      let best = null, bd = Infinity;
+      for (const g of spec.groups) {
+        const d = near ? Math.hypot(g.x - p.x, g.y - p.y) : Math.abs(g.x - p.x);
+        if (d < bd) { bd = d; best = g; }
+      }
+      if (!best || bd > maxD) { clear(); return; }
+      layer.replaceChildren();
+      if (!near) {
+        const l = document.createElementNS(NS, "line");
+        for (const [k, v] of [["x1", best.x], ["x2", best.x], ["y1", top], ["y2", bottom], ["stroke", "#e8e8ea"], ["stroke-opacity", ".35"], ["stroke-width", "1"]]) l.setAttribute(k, v);
+        layer.appendChild(l);
+      }
+      for (const m of best.marks || []) {
+        const c = document.createElementNS(NS, "circle");
+        for (const [k, v] of [["cx", m.x], ["cy", m.y], ["r", 6], ["fill", "none"], ["stroke", m.color || "#fff"], ["stroke-width", "2"]]) c.setAttribute(k, v);
+        layer.appendChild(c);
+      }
+      ctip.innerHTML = best.html; ctip.classList.add("show");
+      const w = ctip.offsetWidth, h = ctip.offsetHeight;
+      let left = e.clientX + 16, topPx = e.clientY + 14;
+      if (left + w > innerWidth - 8) left = e.clientX - w - 16;
+      if (topPx + h > innerHeight - 8) topPx = Math.max(8, e.clientY - h - 14);
+      ctip.style.left = Math.max(8, left) + "px"; ctip.style.top = topPx + "px";
+    }
+    svg.addEventListener("pointermove", move);
+    svg.addEventListener("pointerdown", move);
+    svg.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") clear(); });
+  };
+  // one row of a hover card: label on the left, value on the right
+  window.hrow = (label, value, swatch) => `<div class="r"><span>${swatch ? `<i class="s" style="background:${swatch}"></i>` : ""}${label}</span><span>${value}</span></div>`;
+
+  // legend pieces: a coloured dot (solid or hollow) and a line (solid or dashed), as small inline drawings
+  window.lgDot = (color, hollow, label) => `<span class="it"><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.2" ${hollow ? `fill="none" stroke="${color}" stroke-width="1.6"` : `fill="${color}"`}/></svg>${label}</span>`;
+  window.lgTri = (color, label) => `<span class="it"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 2 L10.5 10 L1.5 10 Z" fill="${color}" fill-opacity=".8"/></svg>${label}</span>`;
+  window.lgLine = (color, dash, label, w = 2) => `<span class="it"><svg width="24" height="10" viewBox="0 0 24 10"><line x1="1" y1="5" x2="23" y2="5" stroke="${color}" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ""} stroke-linecap="round"/></svg>${label}</span>`;
+  window.lgGroup = (title, items) => `<div class="lg"><span class="gh">${title}</span>${items.join("")}</div>`;
+
   // <i data-info="key"></i> in static HTML becomes an icon
   document.querySelectorAll("[data-info]").forEach((n) => { n.outerHTML = tipIcon(n.dataset.info); });
 })();

@@ -388,11 +388,13 @@ async function updatePaceChart(d) {
   chartBusy = false;
 }
 
+const PACE_WHY = { lap1: "first lap", neutralised: "safety car or flag", traffic: "in traffic", slow: "slow lap", wet: "wet", tyre: "tyre unknown" };
+
 function drawPaceChart(num, h) {
   const c = latest && latest.cars.find((k) => k.num === num);
   const color = c ? c.color : "#ccc", code = c ? c.code : num;
   const laps = h ? h.laps.filter((l) => l.code !== "pit" && l.actual != null) : [];
-  const head = `<div class="pchead"><span><b style="color:${color}">${esc(code)}</b> lap time vs prediction</span>${tipIcon("pacechart")}</div>`;
+  const head = `<div class="pchead"><span><b style="color:${color}">${esc(code)}</b> actual vs predicted lap time</span>${tipIcon("pacechart")}</div>`;
   paceChartEl.style.display = "block";
   if (laps.length < 2) { paceChartEl.innerHTML = head + `<div class="pcempty">${laps.length ? "One more lap to draw the chart…" : "Waiting for laps…"}</div>`; return; }
   const W = 226, H = 118, L = 34, R = 6, T = 6, B = 16;
@@ -404,18 +406,30 @@ function drawPaceChart(num, h) {
   const X = (n) => L + ((n - n0) / Math.max(1, n1 - n0)) * (W - L - R);
   const Y = (v) => T + (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (H - T - B);
   const line = laps.filter((l) => l.pred != null).map((l) => `${X(l.lap).toFixed(1)},${Y(l.pred).toFixed(1)}`).join(" ");
+  const items = laps.map((l) => ({ x: X(l.lap), marks: [{ x: X(l.lap), y: Y(l.actual), color }, ...(l.pred != null ? [{ x: X(l.lap), y: Y(l.pred), color: "#7fd0ff" }] : [])], html:
+    `<div class="h">${esc(code)} · lap ${l.lap}</div>` + hrow("Actual", `<b>${fmtLap(l.actual)}</b>`, color) +
+    (l.pred != null ? hrow("Predicted", `<b>${fmtLap(l.pred)}</b>`, "#7fd0ff") + hrow("Actual − predicted", `<b>${fmtDelta(l.delta)} s</b>`) : `<div class="m">No prediction yet</div>`) +
+    `<div class="m">${l.clean ? "representative lap" : "not representative: " + (PACE_WHY[l.code] || "excluded")}</div>` }));
   const dots = laps.map((l) => {
-    const tip = `lap ${l.lap}: ${fmtLap(l.actual)}` + (l.pred != null ? `, predicted ${fmtLap(l.pred)} (${fmtDelta(l.delta)} s)` : "") + (l.clean ? "" : ` · not representative`);
-    return l.clean ? `<circle cx="${X(l.lap).toFixed(1)}" cy="${Y(l.actual).toFixed(1)}" r="2.4" fill="${color}"><title>${esc(tip)}</title></circle>`
-      : `<circle cx="${X(l.lap).toFixed(1)}" cy="${Y(l.actual).toFixed(1)}" r="2.2" fill="none" stroke="${color}" stroke-opacity=".6"><title>${esc(tip)}</title></circle>`;
+    const x = X(l.lap).toFixed(1);
+    if (l.actual > hi || l.actual < lo) return `<path d="M${x} ${l.actual > hi ? T + 1 : H - B - 1}l3.5 ${l.actual > hi ? 6 : -6}h-7z" fill="${color}" fill-opacity=".8"/>`;   // off the scale
+    return l.clean ? `<circle cx="${x}" cy="${Y(l.actual).toFixed(1)}" r="2.6" fill="${color}"/>`
+      : `<circle cx="${x}" cy="${Y(l.actual).toFixed(1)}" r="2.4" fill="none" stroke="${color}" stroke-opacity=".8" stroke-width="1.2"/>`;
   }).join("");
-  const mark = nextV == null ? "" : `<path d="M${X(lastL.lap + 1).toFixed(1)} ${(Y(nextV) - 4.5).toFixed(1)}l4.5 4.5l-4.5 4.5l-4.5 -4.5z" fill="#0b0d14" stroke="#7fd0ff" stroke-width="1.4"><title>${esc(`Predicted next lap (${lastL.lap + 1}): ${fmtLap(nextV)}`)}</title></path>`;
+  let mark = "";
+  if (nextV != null) {
+    mark = `<path d="M${X(lastL.lap + 1).toFixed(1)} ${(Y(nextV) - 4.5).toFixed(1)}l4.5 4.5l-4.5 4.5l-4.5 -4.5z" fill="#0b0d14" stroke="#7fd0ff" stroke-width="1.4"/>`;
+    items.push({ x: X(lastL.lap + 1), marks: [{ x: X(lastL.lap + 1), y: Y(nextV), color: "#7fd0ff" }], html:
+      `<div class="h">${esc(code)} · next lap (${lastL.lap + 1})</div>` + hrow("Predicted", `<b>${fmtLap(nextV)}</b>`, "#7fd0ff") + `<div class="m">not driven yet</div>` });
+  }
   const ticks = [lo, (lo + hi) / 2, hi];
-  paceChartEl.innerHTML = head + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Lap times of ${esc(code)} against the prediction">` +
+  paceChartEl.innerHTML = head + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Actual and predicted lap times of ${esc(code)}">` +
     ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}" stroke="#2a2e38"/><text x="${L - 3}" y="${(Y(t) + 3).toFixed(1)}" text-anchor="end">${fmtLap(t).replace(/\.\d+$/, "")}</text>`).join("") +
     `<text x="${L}" y="${H - 3}">lap ${n0}</text><text x="${W - R}" y="${H - 3}" text-anchor="end">${n1}</text>` +
-    (line ? `<polyline points="${line}" fill="none" stroke="#7fd0ff" stroke-width="1.2" stroke-dasharray="3 2"/>` : "") + dots + mark + `</svg>` +
-    `<div class="pcleg"><span>● representative</span><span>○ other</span><span style="color:#7fd0ff">- - predicted</span><span style="color:#7fd0ff">◇ next lap</span></div>`;
+    (line ? `<polyline points="${line}" fill="none" stroke="#7fd0ff" stroke-width="1.3" stroke-dasharray="3 2"/>` : "") + dots + mark + `</svg>` +
+    lgGroup("Actual", [lgDot(color, false, "representative"), lgDot(color, true, "traffic, safety car…")]) +
+    lgGroup("Predicted", [lgLine("#7fd0ff", "3 2", "predicted", 1.4), `<span class="it"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 1.5l4.5 4.5l-4.5 4.5l-4.5-4.5z" fill="#0b0d14" stroke="#7fd0ff" stroke-width="1.4"/></svg>next lap</span>`]);
+  chartHover(paceChartEl.querySelector("svg"), { groups: items, mode: "x", top: T, bottom: H - B, maxDist: 14 });
 }
 
 function togglePace() {
