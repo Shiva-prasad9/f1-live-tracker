@@ -302,7 +302,7 @@ def test_observer_history_lists_a_cars_laps_with_their_tags(world):
     f.lap(8, gap="+0.5")
     h = f.obs.history("1")
     assert h["code"] == "AAA" and [x["lap"] for x in h["laps"]] == list(range(2, 9))
-    assert set(h["laps"][0]) == {"lap", "actual", "pred", "static", "delta", "next", "clean", "code"}
+    assert set(h["laps"][0]) == {"lap", "actual", "pred", "static", "pre", "delta", "next", "clean", "code"}
     assert h["laps"][-1]["code"] == "traffic" and not h["laps"][-1]["clean"] and h["laps"][2]["clean"]
     assert f.obs.history("99") is None                                              # unknown car
 

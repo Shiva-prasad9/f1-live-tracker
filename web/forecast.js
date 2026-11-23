@@ -421,5 +421,4 @@ async function pollUpdate(once) {
   } finally { A.polling = false; }
 }
 
-// open on the tab named in the address (#review, #acc, ...), else the forecast
-showTab(location.hash.replace("#", "") || "next");
+// (the tab named in the address is opened by the last script on the page, duel.js, once every tab has registered itself)

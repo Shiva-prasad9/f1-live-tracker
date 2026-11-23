@@ -327,7 +327,7 @@ async function loadCoverage(full) {
 })();
 
 // ---- tabs ----------------------------------------------------------------------------------------
-const TABS = ["next", "review", "acc", "data", "model"];
+const TABS = ["next", "review", "duel", "acc", "data", "model"];
 const TAB_HOOKS = {};                       // name -> function that loads the tab the first time (registered below / in forecast.js)
 function showTab(name) {
   if (!TABS.includes(name)) name = "next";

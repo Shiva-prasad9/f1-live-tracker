@@ -345,6 +345,53 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
                 return web.json_response({"error": "bad request"}, status=400)
         return web.json_response(service.AUTO.status())
 
+    async def duel_past(request):
+        from .analysis import duel
+        from .analysis.store import Store
+        q = request.query
+        try:
+            key = int(q.get("session_key", ""))
+        except ValueError:
+            return web.json_response({"error": "session_key required"}, status=400)
+        try:
+            data = await run_blocking(duel.past_duel, Store(), key, q.get("a", ""), q.get("b", ""))
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response(data) if data else web.json_response({"error": "no predictions logged for this race"}, status=404)
+
+    async def duel_pairs(request):
+        from .analysis import duel
+        from .analysis.store import Store
+        try:
+            key = int(request.query.get("session_key", ""))
+        except ValueError:
+            return web.json_response({"error": "session_key required"}, status=400)
+        data = await run_blocking(duel.pairs, Store(), key)
+        return web.json_response(data) if data is not None else web.json_response({"error": "no predictions logged for this race"}, status=404)
+
+    async def duel_next(request):
+        from .analysis import duel
+        from .analysis.store import Store
+        q = request.query
+        try:
+            key = int(q.get("circuit_key", ""))
+            pit = int(q["pit"]) if q.get("pit") else None
+            data = await run_blocking(lambda: duel.next_duel(key, q.get("a", ""), q.get("b", ""), q.get("first", "MEDIUM"),
+                                                             q.get("second", "HARD"), pit, Store()))
+        except ValueError as e:
+            return web.json_response({"error": str(e)}, status=400)
+        return web.json_response(data)
+
+    async def duel_reliability(_):
+        from .analysis import duel
+        from .analysis.store import Store
+        return web.json_response(await run_blocking(duel.reliability, Store()))
+
+    async def duel_live(request):
+        pace = getattr(engine_ref.get("engine"), "pace", None)
+        data = pace.duel(request.query.get("a", ""), request.query.get("b", "")) if pace is not None else None
+        return web.json_response(data) if data else web.json_response({"error": "no predictions for these cars"}, status=404)
+
     async def pace_history(request):
         eng = engine_ref.get("engine")
         pace = getattr(eng, "pace", None)
@@ -405,6 +452,11 @@ def make_app(engine_ref: dict, bc: Broadcaster, hub: ReplayHub | None = None) ->
     app.router.add_get("/api/analysis/race/predictions", analysis_race_predictions)
     app.router.add_get("/api/pace/history", pace_history)
     app.router.add_get("/api/forecast/next", forecast_next)
+    app.router.add_get("/api/duel/past", duel_past)
+    app.router.add_get("/api/duel/next", duel_next)
+    app.router.add_get("/api/duel/pairs", duel_pairs)
+    app.router.add_get("/api/duel/reliability", duel_reliability)
+    app.router.add_get("/api/duel/live", duel_live)
     app.router.add_get("/api/forecast", forecast_get)
     app.router.add_get("/api/review/accuracy", review_accuracy)
     app.router.add_get("/api/review/race", review_race)

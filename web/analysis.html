@@ -73,6 +73,16 @@
   svg.pv { width: 100%; height: auto; display: block; } svg.pv text { fill: var(--muted); font-size: 11px; }
   svg.pv .ttl { font-size: 11.5px; }
   @media (max-width: 860px) { .pvgrid { grid-template-columns: minmax(0, 1fr); } }
+  .seg { display: inline-flex; border: 1px solid #343947; border-radius: 9px; overflow: hidden; }
+  .seg button { background: var(--panel2); color: var(--muted); border: 0; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--red); color: #fff; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 2px 0 10px; color: var(--muted); font-size: 12.5px; }
+  .chips button { background: var(--panel2); color: var(--text); border: 1px solid #343947; border-radius: 14px; padding: 3px 11px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  .chips button:hover { background: #20242c; } .chips button.on { border-color: var(--red); }
+  .swap { background: var(--panel2); color: var(--text); border: 1px solid #343947; border-radius: 9px; padding: 7px 12px; font: inherit; cursor: pointer; align-self: flex-end; }
+  .vs { font-size: 22px; font-weight: 800; } .vs small { font-size: 14px; color: var(--muted); font-weight: 500; }
+  .rel { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rel .bar2 { height: 8px; } .rel .cur { color: var(--text); font-weight: 700; }
   .tabs { flex-wrap: wrap; } .tabsep { flex: 1; min-width: 12px; }
   .tabs button.minor { font-weight: 500; font-size: 13px; }
   .hero { background: linear-gradient(135deg, #1d212b, #171a21); padding: 18px 20px; }
@@ -126,6 +136,7 @@
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button role="tab" id="t-next" aria-selected="true" aria-controls="tab-next">Next race</button>
     <button role="tab" id="t-review" aria-selected="false" aria-controls="tab-review">Predicted vs actual</button>
+    <button role="tab" id="t-duel" aria-selected="false" aria-controls="tab-duel">Driver duel</button>
     <button role="tab" id="t-acc" aria-selected="false" aria-controls="tab-acc">Accuracy</button>
     <span class="tabsep" aria-hidden="true"></span>
     <button role="tab" id="t-data" class="minor" aria-selected="false" aria-controls="tab-data">Data</button>
@@ -134,6 +145,7 @@
 
   <div id="tab-next" role="tabpanel" aria-labelledby="t-next"><div id="next"></div></div>
   <div id="tab-review" role="tabpanel" aria-labelledby="t-review" hidden><div id="review"></div></div>
+  <div id="tab-duel" role="tabpanel" aria-labelledby="t-duel" hidden><div id="duel"></div></div>
   <div id="tab-acc" role="tabpanel" aria-labelledby="t-acc" hidden><div id="acc"></div></div>
 
   <div id="tab-data" role="tabpanel" aria-labelledby="t-data" hidden>
@@ -174,5 +186,6 @@
 <script src="/static/tips.js"></script>
 <script src="/static/analysis.js"></script>
 <script src="/static/forecast.js"></script>
+<script src="/static/duel.js"></script>
 </body>
 </html>

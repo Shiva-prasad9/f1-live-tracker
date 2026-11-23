@@ -145,6 +145,11 @@ function updateTrails(cars) {
 }
 
 function drawCars(cars, now) {
+  drawCarsBase(cars, now);
+  drawDuelMarks();
+}
+
+function drawCarsBase(cars, now) {
   updateTrails(cars);
   const focus = hovered || pinned;
   screenPos.clear();
@@ -432,6 +437,114 @@ function drawPaceChart(num, h) {
   chartHover(paceChartEl.querySelector("svg"), { groups: items, mode: "x", top: T, bottom: H - B, maxDist: 14 });
 }
 
+// ---- duel: two cars, the gap between them predicted against actual ----------------------------------------------
+const DUEL_A = "#ff9a62", DUEL_B = "#5fd6c8";
+const dl = { open: false, a: null, b: null, key: "", busy: false, codes: "", rebuild: false };
+const duelEl = document.getElementById("duel"), duelBtn = document.getElementById("duelbtn");
+const dlGap = (v, a, b) => `${esc(v >= 0 ? a : b)} +${Math.abs(v).toFixed(2)} s`;
+
+function toggleDuel() {
+  dl.open = !dl.open;
+  if (dl.open && latest) { dl.a = null; dl.b = null; dl.codes = ""; duelEl.innerHTML = ""; }
+  dl.key = "";
+  duelBtn.classList.toggle("on", dl.open);
+  duelEl.style.display = dl.open ? "block" : "none";
+  if (latest) updateDuel(latest);
+}
+duelBtn.addEventListener("click", toggleDuel);
+
+// the two cars are ringed on the map, joined by a dashed line, so the tracking is never lost
+function drawDuelMarks() {
+  if (!dl.open || !dl.a || !dl.b) return;
+  const pa = screenPos.get(dl.a), pb = screenPos.get(dl.b);
+  if (pa && pb) {
+    ctx.save(); ctx.setLineDash([5, 5]); ctx.lineWidth = 1.4; ctx.strokeStyle = "#e8e8ea66";
+    ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke(); ctx.restore();
+  }
+  for (const [p, col, tag] of [[pa, DUEL_A, "A"], [pb, DUEL_B, "B"]]) {
+    if (!p) continue;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(p.x, p.y, 13, 0, Math.PI * 2); ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.shadowColor = col; ctx.shadowBlur = 12; ctx.stroke();
+    ctx.shadowBlur = 0; ctx.fillStyle = col; ctx.font = "800 11px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    ctx.fillText(tag, p.x, p.y - 17); ctx.restore();
+  }
+}
+
+function updateDuel(d) {
+  const has = !!(d && d.pace && d.cars && d.cars.length);
+  duelBtn.style.display = has ? "inline-block" : "none";
+  if (!dl.open) return;
+  if (!has) { duelEl.style.display = "none"; return; }
+  duelEl.style.display = "block";
+  const cars = d.cars.filter((c) => c.mode !== "out").sort((p, q) => (p.pos || 99) - (q.pos || 99));
+  const codes = cars.map((c) => c.num + c.code).sort().join();            // the set of cars, not their order: the order changes all the time
+  if (!dl.a || !cars.some((c) => c.num === dl.a)) dl.a = (cars.find((c) => c.num === pinned) || cars[0] || {}).num;
+  if (!dl.b || !cars.some((c) => c.num === dl.b) || dl.b === dl.a) dl.b = (cars.find((c) => c.num !== dl.a && c.pos === ((cars.find((x) => x.num === dl.a) || {}).pos || 0) + 1) || cars.find((c) => c.num !== dl.a) || {}).num;
+  if (!duelEl.querySelector("#dl-body")) duelEl.innerHTML = `<div class="dhead"></div><div id="dl-body"></div>`;   // the chart area is never rebuilt
+  if (codes !== dl.codes || dl.rebuild) {                                  // only the controls are, and only when the grid or a choice changes
+    dl.codes = codes; dl.rebuild = false;
+    const opts = (sel) => cars.map((c) => `<option value="${esc(c.num)}" ${c.num === sel ? "selected" : ""}>${esc(c.code)}</option>`).join("");
+    const head = duelEl.querySelector(".dhead");
+    head.innerHTML = `<b>⚔ Duel</b>${tipIcon("duel_live")}
+      <span style="color:${DUEL_A}">A</span><select id="dl-a">${opts(dl.a)}</select><button id="dl-swap" title="Swap A and B">⇄</button>
+      <span style="color:${DUEL_B}">B</span><select id="dl-b">${opts(dl.b)}</select>
+      <a href="/analysis#duel" title="The full duel view, with past races and the next race">full ↗</a><button class="x" id="dl-close" title="Close">×</button>`;
+    head.querySelector("#dl-a").addEventListener("change", (e) => { dl.a = e.target.value; dl.key = ""; updateDuel(latest); });
+    head.querySelector("#dl-b").addEventListener("change", (e) => { dl.b = e.target.value; dl.key = ""; updateDuel(latest); });
+    head.querySelector("#dl-swap").addEventListener("click", () => { [dl.a, dl.b] = [dl.b, dl.a]; dl.rebuild = true; dl.key = ""; updateDuel(latest); });
+    head.querySelector("#dl-close").addEventListener("click", toggleDuel);
+  }
+  const key = `${dl.a}|${dl.b}|${d.lap}|${d.pace.state}`;
+  if (key === dl.key || dl.busy || !dl.a || !dl.b || dl.a === dl.b) return;
+  dl.busy = true; dl.key = key;
+  fetch(`/api/duel/live?a=${encodeURIComponent(dl.a)}&b=${encodeURIComponent(dl.b)}`)
+    .then((r) => (r.ok ? r.json() : null)).then((j) => drawDuel(j)).catch(() => {}).finally(() => { dl.busy = false; });
+}
+
+function drawDuel(j) {
+  const body = duelEl.querySelector("#dl-body");
+  if (!body) return;
+  if (!j) { body.innerHTML = `<div class="dwait">Waiting for laps…</div>`; return; }
+  const A_ = j.a.driver, B_ = j.b.driver, s = j.summary, laps = j.laps;
+  const nextTxt = j.next_gap != null ? ` Next lap, the model expects <b>${dlGap(j.next_gap, A_, B_)}</b>.` : "";
+  let verdict;
+  if (!s.enough) verdict = `<div class="dv">Waiting for laps where both cars are in clear air (${s.n} of 3 so far).${nextTxt}</div>`;
+  else verdict = `<div class="dv"><b>${esc(s.quicker_actual === "a" ? A_ : B_)}</b> is quicker by <b>${Math.abs(s.actual).toFixed(2)} s</b> per lap so far (${s.n} clear-air laps).
+    The model expected <b>${dlGap(s.pred, A_, B_)}</b> <span class="chip ${s.agree ? "ok" : "bad"}">${s.agree ? "called it" : "missed"}</span>.${nextTxt}</div>`;
+  if (laps.length < 3) { body.innerHTML = verdict + `<div class="dwait">One more lap to draw the chart…</div>`; return; }
+  const W = 336, H = 150, L = 32, R = 6, T = 6, B = 16;
+  const vals = laps.flatMap((r) => [r.clean ? r.gap : null, r.gap_pred]).filter((v) => v != null).map(Math.abs).sort((p, q) => p - q);
+  const m = Math.max(0.5, Math.ceil(((vals[Math.floor(0.95 * (vals.length - 1))] || 0.5) + 0.2) * 2) / 2);
+  const n0 = laps[0].lap, n1 = laps.at(-1).lap + (j.next_gap != null ? 1 : 0);
+  const X = (n) => L + ((n - n0) / Math.max(1, n1 - n0)) * (W - L - R);
+  const Y = (v) => T + (1 - (Math.min(m, Math.max(-m, v)) + m) / (2 * m)) * (H - T - B);
+  const grid = [-m, 0, m].map((t) => `<line x1="${L}" x2="${W - R}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}" stroke="${t === 0 ? "#8b8f98" : "#2a2e38"}"/><text x="${L - 3}" y="${(Y(t) + 3).toFixed(1)}" text-anchor="end">${t === 0 ? "0" : (t > 0 ? "+" : "−") + Math.abs(t).toFixed(1)}</text>`).join("");
+  const dots = laps.map((r) => {
+    const x = X(r.lap).toFixed(1);
+    if (Math.abs(r.gap) > m) return `<path d="M${x} ${r.gap > 0 ? T + 1 : H - B - 1}l3.5 ${r.gap > 0 ? 6 : -6}h-7z" fill="#c3c7d0" fill-opacity=".8"/>`;
+    return r.clean ? `<circle cx="${x}" cy="${Y(r.gap).toFixed(1)}" r="2.7" fill="#e8e8ea"/>` : `<circle cx="${x}" cy="${Y(r.gap).toFixed(1)}" r="2.3" fill="none" stroke="#9aa0ad" stroke-width="1.2"/>`;
+  }).join("");
+  const line = laps.filter((r) => r.gap_pred != null).map((r) => `${X(r.lap).toFixed(1)},${Y(r.gap_pred).toFixed(1)}`).join(" ");
+  const why = { lap1: "first lap", neutralised: "safety car or flag", traffic: "in traffic", slow: "slow lap", wet: "wet", tyre: "tyre unknown" };
+  const items = laps.map((r) => ({ x: X(r.lap), marks: [{ x: X(r.lap), y: Y(r.gap), color: "#e8e8ea" }, ...(r.gap_pred != null ? [{ x: X(r.lap), y: Y(r.gap_pred), color: "#7fb4ff" }] : [])], html:
+    `<div class="h">Lap ${r.lap}</div>` + hrow(`${esc(A_)}`, fmtLap(r.a), DUEL_A) + hrow(`${esc(B_)}`, fmtLap(r.b), DUEL_B) + hrow("Actual gap", `<b>${dlGap(r.gap, A_, B_)}</b>`) +
+    (r.gap_pred != null ? hrow("Predicted gap", `<b>${dlGap(r.gap_pred, A_, B_)}</b>`, "#7fb4ff") : "") +
+    `<div class="m">${r.clean ? "both in clear air" : [r.a_clean ? "" : `${esc(A_)}: ${why[r.a_why] || "excluded"}`, r.b_clean ? "" : `${esc(B_)}: ${why[r.b_why] || "excluded"}`].filter(Boolean).join(", ")}</div>` }));
+  let mark = "";
+  if (j.next_gap != null) {
+    const x = X(n1), y = Y(j.next_gap);
+    mark = `<path d="M${x.toFixed(1)} ${(y - 4.5).toFixed(1)}l4.5 4.5l-4.5 4.5l-4.5 -4.5z" fill="#0b0d14" stroke="#7fd0ff" stroke-width="1.4"/>`;
+    items.push({ x, marks: [{ x, y, color: "#7fd0ff" }], html: `<div class="h">Next lap (${n1})</div>` + hrow("Predicted gap", `<b>${dlGap(j.next_gap, A_, B_)}</b>`, "#7fd0ff") + `<div class="m">not driven yet</div>` });
+  }
+  body.innerHTML = verdict + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gap between ${esc(A_)} and ${esc(B_)} lap by lap">${grid}
+      <text x="${L + 4}" y="${T + 9}" style="fill:${DUEL_A}">↑ ${esc(A_)} quicker</text><text x="${L + 4}" y="${H - B - 4}" style="fill:${DUEL_B}">↓ ${esc(B_)} quicker</text>
+      <text x="${L}" y="${H - 3}">lap ${n0}</text><text x="${W - R}" y="${H - 3}" text-anchor="end">${n1}</text>
+      ${line ? `<polyline points="${line}" fill="none" stroke="#7fb4ff" stroke-width="1.6"/>` : ""}${dots}${mark}</svg>` +
+    lgGroup("Actual gap", [lgDot("#e8e8ea", false, "both in clear air"), lgDot("#9aa0ad", true, "traffic, pit, safety car…")]) +
+    lgGroup("Predicted gap", [lgLine("#7fb4ff", "", "one lap ahead", 1.6), `<span class="it"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 1.5l4.5 4.5l-4.5 4.5l-4.5-4.5z" fill="#0b0d14" stroke="#7fd0ff" stroke-width="1.4"/></svg>next lap</span>`]);
+  chartHover(body.querySelector("svg"), { groups: items, mode: "x", top: T, bottom: H - B, maxDist: 14 });
+}
+
 function togglePace() {
   paceOn = !paceOn;
   try { localStorage.setItem("paceOn", paceOn ? "1" : "0"); } catch (e) { /* private mode */ }
@@ -620,6 +733,7 @@ function frame(now) {
 
 function clearTower() {
   updatePaceUi(null);
+  updateDuel(null);
   document.getElementById("rows").innerHTML = "";
   document.getElementById("outlist").innerHTML = "";
 }
@@ -653,6 +767,7 @@ function onFrame(data) {
     updateTower(data);
     updateHeader(data);
     updatePaceUi(data);
+    updateDuel(data);
   }
 }
 

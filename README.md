@@ -49,7 +49,7 @@ In the page:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt      # adds pytest + matplotlib
-pytest                                   # 114 tests
+pytest                                   # 124 tests
 
 python -m tracker live                                   # same as run.py live
 python -m tracker serve                                  # same as run.py replay (race picker in the browser)
@@ -84,6 +84,15 @@ time from earlier seasons, learn from the race as it happens, then check how clo
 - **Every chart** shows its values as you move over it (not only over the dots: the card follows the lap under the
   pointer, on a phone a tap), and every legend names what is *Actual* (solid dot = representative lap, hollow dot = not
   representative: traffic, pit stop, safety car, slow lap; ▲ = off the scale) and what is *Predicted*.
+- **Driver duel**: pick any two drivers (quick picks: every pair of teammates, and the pairs that shared the most clear-air
+  laps) and see the gap between them predicted against actual. *Past race*: the verdict ("BEA was quicker by 0.32 s per lap;
+  the model expected 0.10 s and called it; before the race it expected CAM, wrong"), the gap lap by lap, and both drivers' lap
+  times. *Next race*: the predicted gap for a tyre plan, with how reliable such a prediction has been: over 6,955 driver pairs in
+  past races, an expected gap under 0.1 s per lap was right only 55% of the time (a coin flip), 0.25 to 0.5 s was right 76%,
+  and over half a second 93% or more. A single lap is noisy, so only laps where both drivers were in clear air are scored.
+- **Live duel**: on the tracker, the **⚔ Duel** button opens a card where you pick two cars and follow the predicted and actual
+  gap lap by lap, with the model's gap for the next lap. Both cars are ringed on the map (A and B, joined by a dashed line),
+  so the tracking is never lost.
 - **Accuracy**: how the error has moved race by race and season by season, error by tyre, the learning settings (they
   can be re-tuned on past races, never on the latest season) and the automatic update.
 - **Learning from new data**: while the server runs it checks every 6 hours for newly finished races, downloads them

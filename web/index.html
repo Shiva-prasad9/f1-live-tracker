@@ -54,6 +54,21 @@
   #pacechart .lg { font-size: 10.5px; gap: 1px 9px; margin-top: 2px; }
   #pacechart .pcempty { color: var(--muted); font-size: 12px; padding: 16px 0; }
   .pacenote .info { margin-left: 4px; }
+  #duelbtn { all: unset; cursor: pointer; padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px;
+    color: var(--muted); display: none; } #duelbtn.on { color: #ff9a62; box-shadow: 0 0 8px #ff9a6244; }
+  #duel { display: none; position: absolute; left: 12px; top: 58px; width: 368px; z-index: 8; padding: 10px 12px 8px; border-radius: 12px;
+    background: #14171df2; border: 1px solid #2c3140; box-shadow: 0 8px 30px #000a; backdrop-filter: blur(6px); }
+  #duel .dhead { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; white-space: nowrap; margin-bottom: 6px; }
+  #duel select { background: #1a1d23; color: var(--text); border: 1px solid #343947; border-radius: 7px; padding: 2px 3px; font: inherit; font-size: 12px; max-width: 62px; }
+  #duel .dhead button, #duel .dhead a { background: none; border: 0; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; padding: 2px 5px; text-decoration: none; }
+  #duel .dhead button:hover, #duel .dhead a:hover { color: var(--text); } #duel .dhead .x { margin-left: auto; font-size: 15px; }
+  #duel .dv { font-size: 12.5px; line-height: 1.45; margin-bottom: 4px; } #duel .dv b { font-weight: 700; }
+  #duel .dv .chip { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 700; background: #262a33; color: var(--muted); }
+  #duel .dv .chip.ok { background: #3fb95022; color: #3fb950; } #duel .dv .chip.bad { background: #ff6b6b22; color: #ff6b6b; }
+  #duel #dl-body > svg { width: 100%; height: auto; display: block; } #duel #dl-body > svg text { fill: var(--muted); font-size: 9px; }
+  #duel .lg { font-size: 10.5px; gap: 1px 9px; margin-top: 2px; } .dwait { color: var(--muted); font-size: 12px; padding: 14px 0; }
+  @media (max-width: 1150px) { #duel { top: 96px; } }
+  @media (max-width: 700px) { #duel { left: 8px; right: 8px; width: auto; top: auto; bottom: 8px; } }
   #pacebtn { all: unset; cursor: pointer; padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px;
     color: var(--muted); display: none; } #pacebtn.on { color: #7fd0ff; box-shadow: 0 0 8px #7fd0ff44; }
   #card .badge.off { background: #ff9a6222; color: #ff9a62; border-color: #ff9a6266; animation: none; }
@@ -158,10 +173,12 @@
     <div id="wx"></div>
     <div id="notice"></div>
     <div id="picker"></div>
+    <div id="duel"></div>
     <div id="toasts"></div>
     <div id="status">
       <span class="pill" id="lap"></span>
       <span class="pill" id="flag"></span>
+      <button id="duelbtn" title="Compare two cars: predicted against actual gap">⚔ Duel</button>
       <button id="pacebtn" title="Lap time against the model's prediction (D)">Δ pace</button>
       <a id="analysisbtn" href="/analysis" title="Lap dataset and analysis">Analysis</a>
       <button id="fxbtn" title="Background effects (B)">✦ FX</button>

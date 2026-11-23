@@ -325,9 +325,25 @@ class LiveObserver:
         if d is None:
             return None
         code = d.get("Tla") or car
-        laps = [{"lap": r["lap"], "actual": r["actual"], "pred": r["pred"], "static": r["static"], "delta": r["delta"],
+        laps = [{"lap": r["lap"], "actual": r["actual"], "pred": r["pred"], "static": r["static"], "pre": r["pre"], "delta": r["delta"],
                  "next": r["next"], "clean": r["clean"], "code": r["reason"]} for r in self.pred.history.get(code, [])]
         return {"car": car, "code": code, "laps": laps}
+
+    def duel(self, a_car: str, b_car: str) -> dict | None:
+        """The predicted and actual gap between two cars so far, and the predicted gap on their next lap."""
+        from . import duel
+        ha, hb = self.history(a_car), self.history(b_car)
+        if ha is None or hb is None or a_car == b_car:
+            return None
+        rows = lambda h: [{"lap": l["lap"], "actual": l["actual"], "pred": l["pred"], "pre": l["pre"], "clean": l["clean"], "reason": l["code"]}  # noqa: E731
+                          for l in h["laps"]]
+        laps = duel.align(rows(ha), rows(hb))
+        na = ha["laps"][-1]["next"] if ha["laps"] else None
+        nb = hb["laps"][-1]["next"] if hb["laps"] else None
+        info = lambda car, h: {"car": car, "driver": h["code"], **{k: (self.state.drivers.get(car) or {}).get(src) for k, src in  # noqa: E731
+                                                                    (("name", "FullName"), ("team", "TeamName"), ("colour", "TeamColour"))}}
+        return {"a": info(a_car, ha), "b": info(b_car, hb), "laps": laps, "summary": duel.summarize(laps),
+                "next_gap": None if na is None or nb is None else nb - na, "state": self.pred.status()["state"]}
 
     def snapshot(self) -> dict:
         cars = {}

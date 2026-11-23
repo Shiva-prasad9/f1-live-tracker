@@ -14,6 +14,15 @@ def card_keys():
     return {k for b in blocks for k in re.findall(r',\s*"(\w+)"\]', b)}
 
 
+def kpi_keys():
+    """Keys passed as the 4th element of the KPI cards: [value, "label", "sub", "key", hot]."""
+    keys = set()
+    for f in ("duel.js", "forecast.js"):
+        text = (WEB / f).read_text()
+        keys |= set(re.findall(r'"(\w+)",\s*(?:true|false)\]', text))
+    return keys
+
+
 def used_keys():
     used = {}
     for f in list(WEB.glob("*.js")) + list(WEB.glob("*.html")):
@@ -25,6 +34,8 @@ def used_keys():
                     used.setdefault(key, set()).add(f.name)
     for key in card_keys():
         used.setdefault(key, set()).add("analysis.js")
+    for key in kpi_keys():
+        used.setdefault(key, set()).add("duel.js")
     return used
 
 
@@ -36,6 +47,11 @@ def test_every_icon_has_a_definition():
 def test_card_arrays_use_real_keys():
     keys = card_keys()
     assert len(keys) >= 10 and keys <= set(DEFINED), keys - set(DEFINED)      # a typo here would silently show no icon
+
+
+def test_kpi_cards_use_real_keys():
+    keys = kpi_keys() - {"true", "false"}
+    assert {"duel_called", "model_pre", "one_ahead"} <= keys and keys <= set(DEFINED), keys - set(DEFINED)
 
 
 def test_no_glossary_entry_is_unused():
@@ -71,7 +87,7 @@ HELPERS = {"chartHover", "hrow", "lgDot", "lgTri", "lgLine", "lgGroup"}
 def test_chart_helpers_are_defined_in_the_shared_script_and_only_those_are_used():
     defined = set(re.findall(r"window\.(\w+)\s*=", TIPS))
     assert HELPERS <= defined
-    for f in ("app.js", "analysis.js", "forecast.js"):
+    for f in ("app.js", "analysis.js", "forecast.js", "duel.js"):
         text = (WEB / f).read_text()
         used = set(re.findall(r"\b(chartHover|hrow|lg[A-Z]\w*)\(", text))
         assert used and used <= defined, (f, used - defined)
@@ -79,12 +95,13 @@ def test_chart_helpers_are_defined_in_the_shared_script_and_only_those_are_used(
 
 def test_charts_use_the_instant_hover_card_not_slow_browser_tooltips():
     # a native <title> would show a second, delayed tooltip on top of the hover card
-    for f in ("app.js", "analysis.js", "forecast.js"):
+    for f in ("app.js", "analysis.js", "forecast.js", "duel.js"):
         assert "<title>" not in (WEB / f).read_text(), f
 
 
 def test_every_chart_that_is_drawn_gets_hover_and_a_legend_in_groups():
-    for f, charts in (("forecast.js", ["nextChart", "reviewChart", "trendChart"]), ("analysis.js", ["chart", "scatterSvg", "lapsSvg"]), ("app.js", ["drawPaceChart"])):
+    for f, charts in (("forecast.js", ["nextChart", "reviewChart", "trendChart"]), ("analysis.js", ["chart", "scatterSvg", "lapsSvg"]), ("app.js", ["drawPaceChart", "drawDuel"]),
+                       ("duel.js", ["gapChart", "twoDriverChart", "nextCurves", "nextGap"])):
         text = (WEB / f).read_text()
         for name in charts:
             body = text[text.index(f"function {name}("):]
@@ -94,3 +111,13 @@ def test_every_chart_that_is_drawn_gets_hover_and_a_legend_in_groups():
     legend_text = (WEB / "forecast.js").read_text() + (WEB / "analysis.js").read_text()
     assert 'lgGroup("Actual lap time"' in legend_text and 'lgGroup("Predicted"' in legend_text    # actual and predicted are named
     assert "Representative lap" in legend_text and "Not representative" in legend_text           # solid and hollow dots are explained
+
+
+def test_the_tab_named_in_the_address_is_opened_only_by_the_last_script_on_the_page():
+    html = (WEB / "analysis.html").read_text()
+    scripts = re.findall(r'<script src="/static/(\w+\.js)"', html)
+    opens = [f for f in scripts if "showTab(location.hash" in (WEB / f).read_text()]
+    assert opens == [scripts[-1]], (opens, scripts)                       # earlier scripts would run it before later tabs have registered
+    for f in scripts:                                                      # every tab hook is registered by a script that loads before the opener
+        for hook in re.findall(r"TAB_HOOKS\.(\w+)\s*=", (WEB / f).read_text()):
+            assert scripts.index(f) <= scripts.index(opens[0]), (f, hook)
