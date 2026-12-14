@@ -39,13 +39,48 @@
   body.fx-on #main { background: radial-gradient(ellipse at 50% 40%, #151a2b 0%, #0b0d14 75%); }
   #fxbtn { all: unset; cursor: pointer; padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px;
     color: var(--muted); } #fxbtn.on { color: #c77dff; box-shadow: 0 0 8px #c77dff55; }
+  /* --- lap time vs model prediction (tracker/analysis/live.py) --- */
+  .pacenote { margin: -4px 12px 8px; font-size: 11px; color: var(--muted); line-height: 1.35; display: none; }
+  .pacenote b { color: var(--text); font-weight: 600; }
+  #rows.pace .row, #outlist.pace .row { grid-template-columns: 22px 6px 44px minmax(0, 1fr) 40px 18px; column-gap: 4px; }
+  .row .dl { text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--muted); }
+  .row .dl.fast { color: #3fe08a; } .row .dl.slow { color: #ff9a62; }
+  .row .dl.dim { opacity: .5; font-style: italic; }
+  .row .dl.flag { font-weight: 700; text-decoration: underline dotted; text-underline-offset: 3px; }
+  #pacechart { display: none; position: sticky; bottom: 0; margin-top: 10px; padding: 8px 12px 6px; background: var(--panel);
+    border-top: 1px solid #2a2e36; z-index: 2; }
+  #pacechart .pchead { display: flex; align-items: center; justify-content: space-between; font-size: 12px; margin-bottom: 2px; }
+  #pacechart > svg { width: 100%; height: auto; display: block; } #pacechart > svg text { fill: var(--muted); font-size: 9px; }
+  #pacechart .lg { font-size: 10.5px; gap: 1px 9px; margin-top: 2px; }
+  #pacechart .pcempty { color: var(--muted); font-size: 12px; padding: 16px 0; }
+  .pacenote .info { margin-left: 4px; }
+  #duelbtn { all: unset; cursor: pointer; padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px;
+    color: var(--muted); display: none; } #duelbtn.on { color: #ff9a62; box-shadow: 0 0 8px #ff9a6244; }
+  #duel { display: none; position: absolute; left: 12px; top: 58px; width: 368px; z-index: 8; padding: 10px 12px 8px; border-radius: 12px;
+    background: #14171df2; border: 1px solid #2c3140; box-shadow: 0 8px 30px #000a; backdrop-filter: blur(6px); }
+  #duel .dhead { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; white-space: nowrap; margin-bottom: 6px; }
+  #duel select { background: #1a1d23; color: var(--text); border: 1px solid #343947; border-radius: 7px; padding: 2px 3px; font: inherit; font-size: 12px; max-width: 62px; }
+  #duel .dhead button, #duel .dhead a { background: none; border: 0; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; padding: 2px 5px; text-decoration: none; }
+  #duel .dhead button:hover, #duel .dhead a:hover { color: var(--text); } #duel .dhead .x { margin-left: auto; font-size: 15px; }
+  #duel .dv { font-size: 12.5px; line-height: 1.45; margin-bottom: 4px; } #duel .dv b { font-weight: 700; }
+  #duel .dv .chip { display: inline-block; padding: 0 7px; border-radius: 9px; font-size: 11px; font-weight: 700; background: #262a33; color: var(--muted); }
+  #duel .dv .chip.ok { background: #3fb95022; color: #3fb950; } #duel .dv .chip.bad { background: #ff6b6b22; color: #ff6b6b; }
+  #duel #dl-body > svg { width: 100%; height: auto; display: block; } #duel #dl-body > svg text { fill: var(--muted); font-size: 9px; }
+  #duel .lg { font-size: 10.5px; gap: 1px 9px; margin-top: 2px; } .dwait { color: var(--muted); font-size: 12px; padding: 14px 0; }
+  @media (max-width: 1150px) { #duel { top: 96px; } }
+  @media (max-width: 700px) { #duel { left: 8px; right: 8px; width: auto; top: auto; bottom: 8px; } }
+  #pacebtn { all: unset; cursor: pointer; padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px;
+    color: var(--muted); display: none; } #pacebtn.on { color: #7fd0ff; box-shadow: 0 0 8px #7fd0ff44; }
+  #card .badge.off { background: #ff9a6222; color: #ff9a62; border-color: #ff9a6266; animation: none; }
+  #analysisbtn { padding: 3px 9px; border-radius: 10px; background: var(--panel); font-size: 12px; color: var(--muted);
+    text-decoration: none; } #analysisbtn:hover { color: var(--text); }
   #status { position: absolute; top: 10px; right: 12px; display: flex; gap: 8px; align-items: center; }
   .pill { padding: 3px 8px; border-radius: 10px; background: var(--panel); font-size: 12px; }
   .pill.sc { background: var(--sc); color: #000; font-weight: 700; }
   .pill.red { background: var(--red); font-weight: 700; }
   .pill.conn-bad { background: var(--red); }
   /* --- replay controls, hover card, toasts, tower effects --- */
-  #ctl { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: none; gap: 4px;
+  #ctl { position: absolute; top: 10px; left: 12px; display: none; gap: 4px;
     background: var(--panel); padding: 4px; border-radius: 12px; box-shadow: 0 2px 14px #0008; }
   #ctl button { all: unset; cursor: pointer; padding: 4px 9px; border-radius: 8px; color: var(--muted);
     font-weight: 600; font-size: 12px; transition: background .15s, color .15s; }
@@ -108,6 +143,7 @@
   #notice { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); display: none; max-width: 520px; z-index: 6;
     padding: 10px 14px; border-radius: 10px; background: #2a2418; border: 1px solid #f5c51855; color: #f5d675; text-align: center; }
   #tower .foot { color: #5f6472; font-size: 10px; line-height: 1.4; margin: 14px 12px 0; }
+  @media (max-width: 1150px) { #ctl { top: 46px; } }   /* the header pills need the top row */
   @media (max-width: 700px) {
     #ctl { top: 44px; left: 8px; right: 8px; transform: none; flex-wrap: wrap; justify-content: center; }
     #ctl button { padding: 4px 8px; }
@@ -123,8 +159,10 @@
   <div id="tower">
     <h1 id="title">F1 Live Tracker</h1>
     <div class="sub" id="subtitle">connecting…</div>
+    <div class="pacenote" id="pacenote"></div>
     <div id="rows"></div>
     <div id="outlist"></div>
+    <div id="pacechart"></div>
     <div class="foot">Unofficial fan project, not associated in any way with the Formula 1 companies.</div>
   </div>
   <div id="main">
@@ -135,15 +173,20 @@
     <div id="wx"></div>
     <div id="notice"></div>
     <div id="picker"></div>
+    <div id="duel"></div>
     <div id="toasts"></div>
     <div id="status">
       <span class="pill" id="lap"></span>
       <span class="pill" id="flag"></span>
+      <button id="duelbtn" title="Compare two cars: predicted against actual gap">⚔ Duel</button>
+      <button id="pacebtn" title="Lap time against the model's prediction (D)">Δ pace</button>
+      <a id="analysisbtn" href="/analysis" title="Lap dataset and analysis">Analysis</a>
       <button id="fxbtn" title="Background effects (B)">✦ FX</button>
       <span class="pill" id="conn">●</span>
     </div>
   </div>
 </div>
+<script src="/static/tips.js"></script>
 <script src="/static/fx.js"></script>
 <script src="/static/app.js"></script>
 </body>

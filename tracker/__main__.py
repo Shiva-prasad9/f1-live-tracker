@@ -1,4 +1,4 @@
-"""python -m tracker {live,serve,replay,build-track,validate}"""
+"""python -m tracker {live,serve,replay,build-track,validate,analysis-ingest,analysis-rebuild,analysis-status,analysis-model,analysis-update,analysis-tune}"""
 from __future__ import annotations
 
 import argparse
@@ -66,9 +66,71 @@ def main(argv=None) -> int:
     bt = sub.add_parser("build-track", help="build tracks/<circuit>.json from OpenF1")
     bt.add_argument("--circuit", default="Interlagos")
 
+    ai = sub.add_parser("analysis-ingest", help="download race laps/stints/weather into the analysis dataset")
+    ai.add_argument("--years", type=int, nargs="+", default=None, help="default: 2023 up to the current year")
+    ai.add_argument("--force", action="store_true", help="re-download races that are already stored")
+    ai.add_argument("--include-sprint", action="store_true")
+    sub.add_parser("analysis-rebuild", help="re-tag stored laps after changing a threshold (no download)")
+    sub.add_parser("analysis-status", help="what the analysis dataset holds")
+    sub.add_parser("analysis-model", help="fit the pace model, backtest it and print the result")
+    sub.add_parser("analysis-update", help="download new races and add them to the accuracy log (what the page does every few hours)")
+    sub.add_parser("analysis-tune", help="re-tune the in-race learning on past races and rebuild the accuracy log")
+
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
+
+    if args.cmd == "analysis-update":
+        from .analysis import ingest, review
+        r = ingest.run(ingest.available_years(), progress=lambda s: print(f"\r[{s['done']}/{s['total']}] {s['current']:<48}", end="", flush=True))
+        print(f"\nstored {r['ok']}, already stored {r['skipped']}, empty {r['empty']}, errors {r['error']}"
+              + (f"\nPAUSED: {r['message']} Run again later." if r["locked"] else ""))
+        from .analysis.store import Store
+        print(f"{review.refresh_log(Store(), r['stored_keys'])} races added or refreshed in the accuracy log")
+        return 0
+
+    if args.cmd == "analysis-tune":
+        from .analysis import review
+        from .analysis.online import save_adapt
+        from .analysis.store import Store
+        st = Store()
+        best, info = review.tune(st, progress=print)
+        save_adapt(best, info)
+        n = review.build_log(st, best)
+        print(f"tuned on {info['races']} races before {review.HOLDOUT_FROM}: error {info['error_before']:.3f} s without learning, "
+              f"{info['error_tuned']:.3f} s with. Accuracy log rebuilt for {n} races.\n{best.as_dict()}")
+        return 0
+
+    if args.cmd == "analysis-model":
+        from .analysis import service
+        rep = service.MODEL.compute(force=True)
+        b = rep["backtest"]
+        print(f"model fitted on {rep['data']['races']} dry races, {rep['data']['laps']} laps; settings {rep['params']}")
+        print(f"{'':<12}{'races':>6}{'baseline':>10}{'model':>8}{'calibrated':>12}{'shape only':>12}   (mean abs error, s per lap)")
+        for name in ("validation", "holdout"):
+            x = b[name]
+            if x["races"]:
+                print(f"{name:<12}{x['races']:>6}{x['baseline']:>10.2f}{x['model']:>8.2f}{x['cal']:>12.2f}{x['oracle']:>12.2f}")
+        print(f"gate: {'PASS' if rep['gate']['passed'] else 'NOT YET'}: {rep['gate']['reason']}")
+        print(f"fuel burn + track evolution: {rep['fuel_seconds_per_race']:.2f} s over a race distance")
+        for c in rep["caveats"]:
+            print(f"note: {c}")
+        return 0
+
+    if args.cmd in ("analysis-ingest", "analysis-rebuild", "analysis-status"):
+        from .analysis import ingest, service
+        if args.cmd == "analysis-rebuild":
+            print(f"re-tagged {ingest.rebuild()} races")
+        elif args.cmd == "analysis-ingest":
+            r = ingest.run(args.years or ingest.available_years(), force=args.force, include_sprint=args.include_sprint,
+                           progress=lambda s: print(f"\r[{s['done']}/{s['total']}] {s['current']:<48}", end="", flush=True))
+            print(f"\nstored {r['ok']}, skipped {r['skipped']}, empty {r['empty']}, errors {r['error']}"
+                  + (f"\nPAUSED: {r['message']} Run again later to continue." if r["locked"] else ""))
+        else:
+            t = service.coverage()["totals"]
+            print(f"{t['races']} races, {t['laps']} laps ({t['clean']} representative), "
+                  f"{t['tyre']} with tyre data, {t['wet_races']} wet races, {t['problems']} problems")
+        return 0
 
     if args.cmd == "build-track":
         from .trackbuild import build_track
