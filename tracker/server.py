@@ -607,6 +607,10 @@ async def run_live(track_name: str | None, port: int) -> None:
                 if not track_name and circ != ref["circuit"] and (circ[0] is not None or circ[1]):
                     ref["circuit"] = circ
                     asyncio.create_task(ensure_track(circ))
+                elif ref["engine"] is not None and not ref["engine"].est.cars and (circ[0] is not None or circ[1]):
+                    # the track was installed from the static session info before the feed's full state
+                    # arrived: rebuild now so the cars are placed and lap predictions see the real session
+                    asyncio.create_task(ensure_track(circ))
             else:
                 _, t_msg, topic, data, recv = item
                 d = t_msg - recv
