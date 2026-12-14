@@ -334,3 +334,7 @@ centreline. The error is measured on the *drawn* position (what the page shows).
   message instead of a map if it can't. Accuracy has only been measured at Interlagos.
 - **Mini-sectors:** `Sectors[i].Segments[j].Status` changes probably mark mini-sector passes (~20 per lap). Using
   them as extra gates would likely cut the error a lot but needs their positions (future work).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
