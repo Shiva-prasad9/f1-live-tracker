@@ -35,6 +35,33 @@ In the page:
 - **Hover** a car or a name in the table for its lap times, gap and tyres. **Click** to pin it.
 - **B** switches the background effects off. Add `?wx=rain` to the link to preview the rain effect.
 
+### First-run extras
+
+- **The Analysis page starts empty.** The lap dataset behind the forecasts is not part of the download (it is about 150 MB
+  and built from OpenF1). Open **Analysis → Data → Update dataset**, or run `python3 -m tracker analysis-ingest` from the
+  project folder, once. It takes a few minutes per season, can be stopped and resumed, and the server then keeps it
+  up to date by itself. The tracker page, replays and live mode work without it (the Δ pace column just does not appear).
+- **Updating later:** `git pull`, then restart `python3 run.py`. New dependencies are installed automatically.
+
+### Running it on another computer, a server or a phone
+
+- **Any computer:** Windows, macOS or Linux with Python 3.10+ and internet. Nothing else to install: `run.py` creates
+  its own `.venv` inside the project folder. Delete the folder to remove everything.
+- **Phone or another device on your Wi-Fi:** the server listens on all network interfaces. Find the computer's address
+  (e.g. `192.168.1.20`) and open `http://192.168.1.20:8000` on the other device. If it does not load, allow Python
+  through the computer's firewall.
+- **A remote server or cloud VM:** run `python3 run.py replay --no-browser` (or `live`) there. The page has **no login**,
+  so do not expose the port to the internet. Reach it with an SSH tunnel instead:
+  `ssh -L 8000:localhost:8000 you@your-server`, then open http://localhost:8000 on your own computer.
+- **Live mode** only needs outbound internet to F1's public timing feed. Keep it running as long as you want: every
+  session is recorded to `recordings/`.
+
+### Data and disclaimer
+
+Unofficial hobby project, not affiliated with or endorsed by Formula 1, the FIA or any team. Timing comes from F1's
+public live-timing feed and race history from [OpenF1](https://openf1.org); please respect their terms and do not
+hammer their servers. Positions are estimates, not GPS, and predictions are statistical, not betting advice.
+
 ### Trouble?
 - *"python3: command not found"*: install Python from https://www.python.org/downloads/ (on Windows tick "Add python.exe to PATH").
 - *Live shows a finished or empty session*: nothing is running right now. Use Replay, or try again on a race weekend.
@@ -49,7 +76,7 @@ In the page:
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt      # adds pytest + matplotlib
-pytest                                   # 124 tests
+pytest                                   # the full suite, about 40 s
 
 python -m tracker live                                   # same as run.py live
 python -m tracker serve                                  # same as run.py replay (race picker in the browser)
